@@ -54,7 +54,10 @@ void print_usage() {
              << "  --help                print this and exit\n"
              << "\n"
              << "The half-maps must be in P1, with an orthogonal cell and the same grid spacing along\n"
-             << "each axis, as cryo-EM maps are. The grid spacing is taken from the header of the maps.\n"
+             << "each axis, as cryo-EM maps are. The grid spacing is taken from the header of the maps,\n"
+             << "and so is the box of grid points that they hold: where it starts in the unit cell (it\n"
+             << "need not start at 0 0 0) and its size (it can be smaller than the unit cell). The map\n"
+             << "that is written holds the same box.\n"
              << "\n"
              << "Beware of two things. Each window multiplies both half-maps by the same sphere, which\n"
              << "spreads what they have in common at low resolution to higher resolution and raises\n"
@@ -81,12 +84,22 @@ void set_from_option(const std::map<std::string, std::string> &options, const st
    *value_p = value;
 }
 
-clipper::Xmap<float> read_map(const std::string &file_name) {
+// A map file. clipper reads from the header the box of grid points that the file holds, in
+// the grid of the unit cell, but keeps it to itself.
+class map_file_t : public clipper::CCP4MAPfile {
+public:
+   const clipper::Grid_range &box() const { return grid_map_; }
+};
+
+// read a map, and if box_p is not null, the box of grid points that the file holds
+clipper::Xmap<float> read_map(const std::string &file_name, clipper::Grid_range *box_p = nullptr) {
    clipper::Xmap<float> xmap;
    try {
-      clipper::CCP4MAPfile file;
+      map_file_t file;
       file.open_read(file_name);
       file.import_xmap(xmap);
+      if (box_p)
+         *box_p = file.box();
       file.close_read();
    }
    catch (const clipper::Message_base &exc) {
@@ -95,11 +108,29 @@ clipper::Xmap<float> read_map(const std::string &file_name) {
    return xmap;
 }
 
-void write_map(const clipper::Xmap<float> &xmap, const std::string &file_name) {
+bool is_whole_cell(const clipper::Grid_range &box, const clipper::Grid_sampling &cell_grid) {
+   return (box.min() == clipper::Coord_grid(0, 0, 0) &&
+           box.nu() == cell_grid.nu() && box.nv() == cell_grid.nv() && box.nw() == cell_grid.nw());
+}
+
+// Write the map. If the box of the half-maps is not the whole unit cell starting at 0 0 0,
+// write that box, which starts where theirs does, so that a program that does not treat a
+// map as periodic puts the result where it puts the half-maps.
+void write_map(const clipper::Xmap<float> &xmap, const clipper::Grid_range &box, const std::string &file_name) {
    try {
       clipper::CCP4MAPfile file;
       file.open_write(file_name);
-      file.export_xmap(xmap);
+      if (is_whole_cell(box, xmap.grid_sampling())) {
+         file.export_xmap(xmap);
+      } else {
+         clipper::NXmap<float> nxmap(xmap.cell(), xmap.grid_sampling(), box);
+         for (int u=0; u<box.nu(); u++)
+            for (int v=0; v<box.nv(); v++)
+               for (int w=0; w<box.nw(); w++)
+                  nxmap.set_data(clipper::Coord_grid(u, v, w), xmap.get_data(box.min() + clipper::Coord_grid(u, v, w)));
+         file.set_cell(xmap.cell());
+         file.export_nxmap(nxmap);
+      }
       file.close_write();
    }
    catch (const clipper::Message_base &exc) {
@@ -108,14 +139,19 @@ void write_map(const clipper::Xmap<float> &xmap, const std::string &file_name) {
 }
 
 // The statistics that RELION prints for its histogram of local resolutions, over the grid
-// points that have an estimate and, if there is a mask (on the grid of xmap), are inside it
-void print_statistics(const clipper::Xmap<float> &xmap, const clipper::Xmap<float> *xmap_mask_p, float mask_threshold) {
+// points of the box that have an estimate and, if there is a mask (on the grid of xmap), are
+// inside it
+void print_statistics(const clipper::Xmap<float> &xmap, const clipper::Grid_range &box,
+                      const clipper::Xmap<float> *xmap_mask_p, float mask_threshold) {
    std::size_t n_grid_points = 0;
    std::vector<float> v;
    double sum = 0.0;
    double sum_sq = 0.0;
+   const clipper::Grid_sampling &cell_grid = xmap.grid_sampling();
    clipper::Xmap_base::Map_reference_index ix;
    for (ix = xmap.first(); !ix.last(); ix.next()) {
+      clipper::Coord_grid c = (ix.coord() - box.min()).unit(cell_grid); // where this grid point is in the box
+      if (c.u() >= box.nu() || c.v() >= box.nv() || c.w() >= box.nw()) continue;
       if (xmap_mask_p && !((*xmap_mask_p)[ix] > mask_threshold)) continue;
       n_grid_points++;
       if (xmap[ix] > 0.0f) {
@@ -208,8 +244,14 @@ int main(int argc, char **argv) {
          output_file_name += "locres.mrc";
       }
 
-      clipper::Xmap<float> half_1 = read_map(file_names[0]);
-      clipper::Xmap<float> half_2 = read_map(file_names[1]);
+      clipper::Grid_range box;
+      clipper::Grid_range box_2;
+      clipper::Xmap<float> half_1 = read_map(file_names[0], &box);
+      clipper::Xmap<float> half_2 = read_map(file_names[1], &box_2);
+      if (! (box_2.min() == box.min() && box_2.max() == box.max()))
+         throw std::runtime_error("the half-maps do not hold the same box of grid points (see the headers)");
+      params.box_origin = box.min();
+      params.box_size = clipper::Coord_grid(box.nu(), box.nv(), box.nw());
       clipper::Xmap<float> xmap_mask;
       bool have_mask = ! options["--mask"].empty();
       if (have_mask) {
@@ -223,8 +265,11 @@ int main(int argc, char **argv) {
       bool mask_limits_the_map = have_mask && !params.match_relion;
 
       clipper::Grid_sampling grid = half_1.grid_sampling();
-      std::cout << "Half-maps: " << grid.nu() << " x " << grid.nv() << " x " << grid.nw() << " grid points, "
+      std::cout << "Half-maps: " << box.nu() << " x " << box.nv() << " x " << box.nw() << " grid points, "
                 << half_1.cell().a() / static_cast<double>(grid.nu()) << " A apart" << std::endl;
+      if (! is_whole_cell(box, grid))
+         std::cout << "   from grid point " << box.min().u() << " " << box.min().v() << " " << box.min().w()
+                   << " of a unit cell of " << grid.nu() << " x " << grid.nv() << " x " << grid.nw() << std::endl;
       std::cout << "Windows: " << params.sampling_A << " A apart, full weight within " << params.mask_radius_A
                 << " A, soft edge " << params.edge_width_A << " A wide" << std::endl;
       // On EMD-32143 and EMD-80028 the resolutions inside the mask move by 2% or more when the
@@ -246,8 +291,8 @@ int main(int argc, char **argv) {
                    << " resolution" << std::endl;
 
       clipper::Xmap<float> xmap = coot::local_resolution(half_1, half_2, mask_limits_the_map ? &xmap_mask : nullptr, params);
-      print_statistics(xmap, have_mask ? &xmap_mask : nullptr, params.mask_threshold);
-      write_map(xmap, output_file_name);
+      print_statistics(xmap, box, have_mask ? &xmap_mask : nullptr, params.mask_threshold);
+      write_map(xmap, box, output_file_name);
       std::cout << "Wrote " << output_file_name << std::endl;
    }
    catch (const std::exception &e) {

@@ -67,6 +67,32 @@ namespace coot {
                                                bool check_only=false,
                                                clipper::Grid_range *data_range_p=nullptr);
 
+      //! \brief The box of grid points that a map file holds, and the grid of its unit cell
+      class map_file_box_t {
+      public:
+         //! false if the header could not be read or is not the header of a map
+         bool status;
+         //! the grid of the unit cell
+         clipper::Grid_sampling cell_grid;
+         //! the grid points that the file holds, in the grid of the unit cell, in x, y, z order
+         clipper::Grid_range box;
+         map_file_box_t() : status(false), box(clipper::Coord_grid(0, 0, 0), clipper::Coord_grid(-1, -1, -1)) {}
+      };
+
+      //! \brief Read the box of grid points that a CCP4/MRC map file holds from its header
+      //!
+      //! The header says how many grid points the file holds along each axis, and at which
+      //! grid point of the unit cell they start. That need not be 0 0 0, and the box can be
+      //! smaller than the unit cell. An Xmap that is read from the file holds the whole unit
+      //! cell, with the box put into it where it starts, and does not keep the box.
+      //!
+      //! Only the header is read. The file can be gzipped.
+      //!
+      //! @param file_name the name of the map file
+      //! @return the box, and the grid of the unit cell. Its status is false if the file
+      //!         cannot be read or its header is not that of a map
+      map_file_box_t map_file_box(const std::string &file_name);
+
    }
 
 }

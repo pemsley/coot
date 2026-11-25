@@ -22,6 +22,7 @@
 #include <system_error>
 #include <chrono>
 #include <zlib.h>
+#include <cstdint>
 #include <cstring>
 #include <algorithm>
 #include <cerrno>
@@ -878,3 +879,59 @@ int main(int argc, char **argv) {
 }
 
 #endif
+
+coot::util::map_file_box_t
+coot::util::map_file_box(const std::string &file_name) {
+
+   map_file_box_t mfb;
+   unsigned char header[1024];
+   int n_read = -1;
+   gzFile file = gzopen(file_name.c_str(), "rb"); // this reads files that are not gzipped too
+   if (file) {
+      n_read = gzread(file, header, sizeof(header));
+      gzclose(file);
+   }
+   if (n_read != static_cast<int>(sizeof(header)))
+      return mfb;
+
+   // The machine stamp (bytes 213 and 214) says which byte order the numbers are in: 0x11 0x11
+   // is big-endian, 0x44 0x41 (or 0x44 0x44) little-endian. Some files have none, so if the
+   // header makes no sense in that order, the other is tried.
+   bool big_endian_stamp = (header[212] == 0x11);
+   for (bool big_endian : { big_endian_stamp, ! big_endian_stamp }) {
+      // the i-th 4-byte integer of the header, counting from 0
+      auto word = [&header, big_endian] (int i) {
+         const unsigned char *b = header + 4 * i;
+         std::uint32_t u = big_endian ?
+            (std::uint32_t(b[0]) << 24 | std::uint32_t(b[1]) << 16 | std::uint32_t(b[2]) << 8 | std::uint32_t(b[3])) :
+            (std::uint32_t(b[3]) << 24 | std::uint32_t(b[2]) << 16 | std::uint32_t(b[1]) << 8 | std::uint32_t(b[0]));
+         return static_cast<std::int32_t>(u);
+      };
+      int n[3]     = { word(0),  word(1),  word(2)  }; // the number of columns, rows and sections
+      int start[3] = { word(4),  word(5),  word(6)  }; // the grid point of the first column, row and section
+      int m[3]     = { word(7),  word(8),  word(9)  }; // the grid of the unit cell, along x, y and z
+      int axes[3]  = { word(16), word(17), word(18) }; // the axis (1, 2, 3 for x, y, z) of the columns, rows and sections
+      bool is_map = true;
+      bool axis_seen[3] = { false, false, false };
+      for (int i=0; i<3; i++) {
+         if (axes[i] < 1 || axes[i] > 3) { is_map = false; break; }
+         axis_seen[axes[i] - 1] = true;
+         if (n[i] < 1 || m[i] < 1) is_map = false;
+      }
+      if (! is_map || ! (axis_seen[0] && axis_seen[1] && axis_seen[2]))
+         continue;
+      int box_start[3];
+      int box_size[3];
+      for (int i=0; i<3; i++) {
+         box_start[axes[i] - 1] = start[i];
+         box_size[axes[i] - 1]  = n[i];
+      }
+      clipper::Coord_grid box_min(box_start[0], box_start[1], box_start[2]);
+      clipper::Coord_grid box_max = box_min + clipper::Coord_grid(box_size[0] - 1, box_size[1] - 1, box_size[2] - 1);
+      mfb.box = clipper::Grid_range(box_min, box_max);
+      mfb.cell_grid = clipper::Grid_sampling(m[0], m[1], m[2]);
+      mfb.status = true;
+      break;
+   }
+   return mfb;
+}

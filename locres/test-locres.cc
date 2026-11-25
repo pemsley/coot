@@ -347,6 +347,106 @@ int test_phase_randomization() {
    return status;
 }
 
+// This map as it is put into the unit cell from a map file whose box starts at this grid
+// point: what is at grid point c of the box is at c + origin in the unit cell.
+clipper::Xmap<float> moved_to(const clipper::Xmap<float> &xmap, const clipper::Coord_grid &origin) {
+   clipper::Xmap<float> xmap_moved = xmap;
+   clipper::Xmap_base::Map_reference_index ix;
+   for (ix = xmap.first(); !ix.last(); ix.next())
+      xmap_moved.set_data(ix.coord() + origin, xmap[ix]);
+   return xmap_moved;
+}
+
+// 1 inside a sphere, 0 outside
+clipper::Xmap<float> sphere_mask(const clipper::Xmap<float> &xmap, const clipper::Coord_grid &centre, int radius) {
+   clipper::Xmap<float> xmap_mask = xmap;
+   clipper::Xmap_base::Map_reference_index ix;
+   for (ix = xmap_mask.first(); !ix.last(); ix.next()) {
+      clipper::Coord_grid d = ix.coord() - centre;
+      xmap_mask[ix] = (d.u() * d.u() + d.v() * d.v() + d.w() * d.w() < radius * radius) ? 1.0f : 0.0f;
+   }
+   return xmap_mask;
+}
+
+// A map file whose box does not start at grid point 0 0 0 wraps around the edge of the unit
+// cell. Given the start of the box, the result is that for the box at 0 0 0, moved by as much.
+int test_box_that_does_not_start_at_zero() {
+   int status = 1;
+   clipper::Coord_grid origin(-32, 20, -7);
+   clipper::Xmap<float> xmap_mask = sphere_mask(xmap_half_1, clipper::Coord_grid(32, 28, 30), 20);
+   coot::locres_params_t params = test_params();
+   params.phase_randomization = true;
+   clipper::Xmap<float> xmap_at_zero = coot::local_resolution(xmap_half_1, xmap_half_2, &xmap_mask, params);
+   params.box_origin = origin;
+   clipper::Xmap<float> xmap_moved_mask = moved_to(xmap_mask, origin);
+   clipper::Xmap<float> xmap_moved = coot::local_resolution(moved_to(xmap_half_1, origin), moved_to(xmap_half_2, origin),
+                                                            &xmap_moved_mask, params);
+   unsigned int n_wrong = 0;
+   clipper::Xmap_base::Map_reference_index ix;
+   for (ix = xmap_at_zero.first(); !ix.last(); ix.next())
+      if (xmap_moved.get_data(ix.coord() + origin) != xmap_at_zero[ix])
+         n_wrong++;
+   if (n_wrong > 0) {
+      std::cout << "   " << n_wrong << " grid points are not the same as for the box at 0 0 0" << std::endl;
+      status = 0;
+   }
+   return status;
+}
+
+// A box can be smaller than the unit cell. Only what is in the box is used, the result in the
+// box is that for a map of the box alone, and outside the box there is no estimate.
+int test_box_smaller_than_the_unit_cell() {
+   int status = 1;
+   // the box alone, with less noise where u is low than where it is high
+   int nu = 48, nv = 40, nw = 56;
+   clipper::Xmap<float> xmap_box_1 = make_noise_map(nu, nv, nw, 20);
+   clipper::Xmap<float> xmap_box_2 = xmap_box_1;
+   clipper::Xmap<float> xmap_noise_1 = make_noise_map(nu, nv, nw, 21);
+   clipper::Xmap<float> xmap_noise_2 = make_noise_map(nu, nv, nw, 22);
+   clipper::Xmap_base::Map_reference_index ix;
+   for (ix = xmap_box_1.first(); !ix.last(); ix.next()) {
+      float noise_level = (ix.coord().u() < nu/2) ? 0.1f : 10.0f;
+      xmap_box_1[ix] += noise_level * xmap_noise_1[ix];
+      xmap_box_2[ix] += noise_level * xmap_noise_2[ix];
+   }
+   // that box in a bigger unit cell, wrapping around the edge of it in v and w, with something
+   // else around it that must not be used
+   clipper::Coord_grid origin(10, 30, -6);
+   clipper::Xmap<float> xmap_cell_1 = make_noise_map(64, 64, 64, 23);
+   clipper::Xmap<float> xmap_cell_2 = make_noise_map(64, 64, 64, 24);
+   for (ix = xmap_box_1.first(); !ix.last(); ix.next()) {
+      xmap_cell_1.set_data(ix.coord() + origin, xmap_box_1[ix]);
+      xmap_cell_2.set_data(ix.coord() + origin, xmap_box_2[ix]);
+   }
+   coot::locres_params_t params = test_params();
+   clipper::Xmap<float> xmap_box = coot::local_resolution(xmap_box_1, xmap_box_2, nullptr, params);
+   params.box_origin = origin;
+   params.box_size = clipper::Coord_grid(nu, nv, nw);
+   clipper::Xmap<float> xmap_cell = coot::local_resolution(xmap_cell_1, xmap_cell_2, nullptr, params);
+
+   unsigned int n_wrong_in_box = 0;
+   for (ix = xmap_box.first(); !ix.last(); ix.next())
+      if (xmap_cell.get_data(ix.coord() + origin) != xmap_box[ix])
+         n_wrong_in_box++;
+   unsigned int n_outside = 0;
+   unsigned int n_wrong_outside = 0;
+   const clipper::Grid_sampling &cell_grid = xmap_cell.grid_sampling();
+   for (ix = xmap_cell.first(); !ix.last(); ix.next()) {
+      clipper::Coord_grid c = (ix.coord() - origin).unit(cell_grid);
+      if (c.u() >= nu || c.v() >= nv || c.w() >= nw) {
+         n_outside++;
+         if (xmap_cell[ix] != 0.0f)
+            n_wrong_outside++;
+      }
+   }
+   if (n_wrong_in_box > 0 || n_wrong_outside > 0 || n_outside != static_cast<unsigned int>(64 * 64 * 64 - nu * nv * nw)) {
+      std::cout << "   in the box " << n_wrong_in_box << " grid points are wrong, outside it " << n_wrong_outside
+                << " of " << n_outside << std::endl;
+      status = 0;
+   }
+   return status;
+}
+
 int test_maps_that_cannot_be_used() {
    int status = 1;
    // half-maps on different grids
@@ -368,6 +468,22 @@ int test_maps_that_cannot_be_used() {
    clipper::Xmap<float> xmap_tiny = make_noise_map(16, 16, 16, 7);
    try {
       coot::local_resolution(xmap_tiny, xmap_tiny);
+      status = 0;
+   }
+   catch (const std::runtime_error &e) {
+   }
+   // a box that is bigger than the unit cell, and one with a side of no grid points
+   coot::locres_params_t params = test_params();
+   params.box_size = clipper::Coord_grid(64, 65, 64);
+   try {
+      coot::local_resolution(xmap_signal, xmap_signal, nullptr, params);
+      status = 0;
+   }
+   catch (const std::runtime_error &e) {
+   }
+   params.box_size = clipper::Coord_grid(64, 0, 64);
+   try {
+      coot::local_resolution(xmap_signal, xmap_signal, nullptr, params);
       status = 0;
    }
    catch (const std::runtime_error &e) {
@@ -425,6 +541,8 @@ int main() {
    status += run_test(test_threads,                                         "threads");
    status += run_test(test_match_relion,                                    "match RELION");
    status += run_test(test_phase_randomization,                             "phase randomization");
+   status += run_test(test_box_that_does_not_start_at_zero,                 "a box that does not start at 0 0 0");
+   status += run_test(test_box_smaller_than_the_unit_cell,                  "a box smaller than the unit cell");
    status += run_test(test_maps_that_cannot_be_used,                        "maps that cannot be used");
    status += run_test(test_c_linkage_function,                              "the function with C linkage");
    if (status == n_tests) all_tests_status = 0;

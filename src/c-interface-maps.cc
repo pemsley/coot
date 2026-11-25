@@ -3255,6 +3255,7 @@ int mask_map_by_map(int imol_map, int imol_mask, float threshold) {
 #include <dlfcn.h>
 #endif
 #include "locres/coot-locres.hh"
+#include "coot-utils/slurp-map.hh"
 
 // Coot is not linked with libcoot-locres. This is the function of that library, once
 // load_local_resolution_library() has loaded it, and null until then.
@@ -3303,6 +3304,41 @@ int load_local_resolution_library(const std::string &file_name) {
    return status;
 }
 
+// The box of grid points of the half-maps, for the local resolution library. An Xmap holds
+// the whole unit cell and does not keep where in it the box of the map file starts, or how big
+// that box is, so they are read from the headers of the files that the half-maps were read from.
+// If neither can be read (a half-map was not read from a map file), the box is the whole unit
+// cell from grid point 0 0 0, the default of the parameters. Return false if the two files hold
+// different boxes.
+static bool set_local_resolution_box(int imol_half_map_1, int imol_half_map_2, coot::locres_params_t *params_p) {
+
+   logging::function_name_t function_name("local_resolution_map");
+   std::vector<coot::util::map_file_box_t> boxes;
+   for (int imol : {imol_half_map_1, imol_half_map_2}) {
+      const molecule_class_info_t &m = graphics_info_t::molecules[imol];
+      coot::util::map_file_box_t mfb = coot::util::map_file_box(m.map_name);
+      // the file has to be the one that the map was read from, as far as can be told
+      const clipper::Grid_sampling &gs = m.xmap.grid_sampling();
+      if (mfb.status)
+         if (mfb.cell_grid.nu() == gs.nu() && mfb.cell_grid.nv() == gs.nv() && mfb.cell_grid.nw() == gs.nw())
+            boxes.push_back(mfb);
+   }
+   if (boxes.empty()) {
+      logger.log(log_t::INFO, function_name,
+                 "the box of the half-maps is not known: it is taken to be the whole unit cell, from grid point 0 0 0");
+      return true;
+   }
+   const clipper::Grid_range &box = boxes[0].box;
+   if (boxes.size() == 2)
+      if (! (boxes[1].box.min() == box.min() && boxes[1].box.max() == box.max())) {
+         logger.log(log_t::WARNING, function_name, "the half-maps do not hold the same box of grid points");
+         return false;
+      }
+   params_p->box_origin = box.min();
+   params_p->box_size = clipper::Coord_grid(box.nu(), box.nv(), box.nw());
+   return true;
+}
+
 int local_resolution_map(int imol_half_map_1, int imol_half_map_2, int imol_mask) {
 
    int imol_new = -1;
@@ -3316,23 +3352,25 @@ int local_resolution_map(int imol_half_map_1, int imol_half_map_2, int imol_mask
           (! have_mask || is_valid_map_molecule(imol_mask))) {
          coot::locres_params_t params;
          params.n_threads = coot::get_max_number_of_threads(); // the library runs its own threads
-         const clipper::Xmap<float> *xmap_mask_p = have_mask ? &graphics_info_t::molecules[imol_mask].xmap : nullptr;
-         clipper::Xmap<float> xmap;
-         std::string message;
-         int status = local_resolution_function_p(&graphics_info_t::molecules[imol_half_map_1].xmap,
-                                                  &graphics_info_t::molecules[imol_half_map_2].xmap,
-                                                  xmap_mask_p, &params, &xmap, &message);
-         if (status == 1) {
-            bool is_em_flag = graphics_info_t::molecules[imol_half_map_1].is_EM_map();
-            imol_new = graphics_info_t::create_molecule();
-            std::string name = "Local resolution from maps ";
-            name += coot::util::int_to_string(imol_half_map_1);
-            name += " and ";
-            name += coot::util::int_to_string(imol_half_map_2);
-            graphics_info_t::molecules[imol_new].install_new_map(xmap, name, is_em_flag);
-            graphics_draw();
-         } else {
-            logger.log(log_t::WARNING, function_name, message);
+         if (set_local_resolution_box(imol_half_map_1, imol_half_map_2, &params)) {
+            const clipper::Xmap<float> *xmap_mask_p = have_mask ? &graphics_info_t::molecules[imol_mask].xmap : nullptr;
+            clipper::Xmap<float> xmap;
+            std::string message;
+            int status = local_resolution_function_p(&graphics_info_t::molecules[imol_half_map_1].xmap,
+                                                     &graphics_info_t::molecules[imol_half_map_2].xmap,
+                                                     xmap_mask_p, &params, &xmap, &message);
+            if (status == 1) {
+               bool is_em_flag = graphics_info_t::molecules[imol_half_map_1].is_EM_map();
+               imol_new = graphics_info_t::create_molecule();
+               std::string name = "Local resolution from maps ";
+               name += coot::util::int_to_string(imol_half_map_1);
+               name += " and ";
+               name += coot::util::int_to_string(imol_half_map_2);
+               graphics_info_t::molecules[imol_new].install_new_map(xmap, name, is_em_flag);
+               graphics_draw();
+            } else {
+               logger.log(log_t::WARNING, function_name, message);
+            }
          }
       }
    }

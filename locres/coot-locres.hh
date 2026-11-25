@@ -78,6 +78,20 @@ namespace coot {
       //! map has a prime factor greater than 7, the map is transformed in a slightly bigger
       //! box that has none, which is not quite what RELION does and is much faster.
       bool phase_randomization;
+      //! \brief The grid point of the unit cell at which the box of the half-maps starts
+      //!
+      //! A map file holds a box of grid points, and its header says at which grid point of
+      //! the unit cell the box starts. An Xmap holds the whole unit cell, so a box that does
+      //! not start at 0 0 0 wraps around the edge of it. The windows do not wrap (a cryo-EM
+      //! map is not periodic): they are laid out in the box, so the start of the box must be
+      //! given here. Take it from the header of the first half-map. The default is 0 0 0.
+      clipper::Coord_grid box_origin;
+      //! \brief The number of grid points along each side of the box of the half-maps
+      //!
+      //! 0 0 0, the default, means the whole unit cell. A box can be smaller than the unit
+      //! cell (a map cut out of a bigger one, with the unit cell of that). The grid points
+      //! of the unit cell outside the box are then given no estimate.
+      clipper::Coord_grid box_size;
       //! \brief A function that runs the tasks, to use in place of the threads of this library
       //!
       //! If this is set, it must call task(i) once for each i from 0 to n - 1, in any order
@@ -88,14 +102,16 @@ namespace coot {
       locres_params_t() :
          sampling_A(25.0f), mask_radius_A(12.5f), edge_width_A(25.0f), fsc_threshold(0.143f),
          low_resolution_limit_A(50.0f), mask_threshold(0.5f), n_threads(0), match_relion(false),
-         phase_randomization(false) {}
+         phase_randomization(false), box_origin(0, 0, 0), box_size(0, 0, 0) {}
    };
 
    //! \brief Estimate the local resolution of a reconstruction from its two half-maps
    //!
-   //! The windows are centred on the grid points whose indices are multiples of the
-   //! sampling, inside the ellipsoid that fits in the unit cell less the mask radius
-   //! (a sphere, for a cubic cell). The resolution of a window is where the FSC of the
+   //! Everything is done in the box of the half-maps (see locres_params_t::box_origin),
+   //! which is the whole unit cell, starting at grid point 0 0 0, unless the parameters
+   //! say otherwise. The windows are centred on the grid points of the box whose indices
+   //! in it are multiples of the sampling, inside the ellipsoid that fits in the box less
+   //! the mask radius (a sphere, for a cubic box). The resolution of a window is where the FSC of the
    //! two half-maps in that window first falls below the threshold. The resolution at a
    //! grid point is the reciprocal of the mean of 1/resolution of the windows that reach
    //! it, each weighted by the weight of the window at that grid point.
@@ -118,8 +134,8 @@ namespace coot {
    //!        for no mask
    //! \param params the size and spacing of the windows, the thresholds and the threads
    //! \return the resolution in Angstroms at each grid point, on the grid of the half-maps.
-   //!         0 means that no window reaches that grid point, and 99.9 that it is outside
-   //!         the mask: there is no estimate for either. Other values are between twice the
+   //!         0 means that no window reaches that grid point (or that it is outside the box),
+   //!         and 99.9 that it is outside the mask: there is no estimate for either. Other values are between twice the
    //!         grid spacing (the FSC did not fall below the threshold) and the low resolution
    //!         limit.
    clipper::Xmap<float> local_resolution(const clipper::Xmap<float> &half_1,
@@ -136,8 +152,8 @@ extern "C" {
    //! this function with dlsym(), by the name "coot_local_resolution". That is why it has
    //! C linkage. No exception leaves it.
    //!
-   //! The program and this library must be built with the same compiler and the same
-   //! clipper, because C++ objects are passed between them.
+   //! The program and this library must be built with the same compiler, the same
+   //! clipper and the same coot-locres.hh, because C++ objects are passed between them.
    //!
    //! \param half_1_p the first half-map
    //! \param half_2_p the second half-map

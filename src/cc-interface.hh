@@ -927,6 +927,11 @@ int load_local_resolution_library(const std::string &file_name);
 //! spherical windows with soft edges, across the map, as coot-locres does when it
 //! is given no options (the windows are 25 A apart and 75 A across).
 //!
+//! The box of grid points that the half-maps hold (where it starts in the unit cell,
+//! and its size) is read from the headers of the map files that they were read from,
+//! because a map file need not start at grid point 0 0 0. If neither file can be read,
+//! the box is taken to be the whole unit cell, starting at 0 0 0.
+//!
 //! The local resolution library must be loaded first, with load_local_resolution_library().
 //! This blocks until the calculation is complete. If it fails, the reason is
 //! written to the log.
@@ -936,7 +941,8 @@ int load_local_resolution_library(const std::string &file_name);
 //! @param imol_mask the molecule index of a mask on the grid of the half-maps, or -1
 //!        for no mask. The new map is 99.9 where the mask is 0.5 or less
 //! @return the molecule index of the new map, or -1 on failure: the library is not
-//!         loaded, one of the molecules is not a map, or the maps cannot be used
+//!         loaded, one of the molecules is not a map, the maps cannot be used, or the
+//!         map files of the half-maps hold different boxes
 int local_resolution_map(int imol_half_map_1, int imol_half_map_2, int imol_mask);
 
 //! \brief colour map by other map

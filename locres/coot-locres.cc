@@ -32,7 +32,7 @@ namespace {
    };
 
    // the index of a grid point in a map that has been copied to a vector by dense_map()
-   inline std::size_t dense_index(const clipper::Grid_sampling &grid, int u, int v, int w) {
+   inline std::size_t dense_index(const clipper::Grid &grid, int u, int v, int w) {
       return (static_cast<std::size_t>(u) * grid.nv() + v) * grid.nw() + w;
    }
 
@@ -90,8 +90,25 @@ namespace {
       }
    }
 
-   // throw if the windows cannot be used with this map
-   window_geometry_t make_window_geometry(const clipper::Xmap<float> &xmap, const coot::locres_params_t &params) {
+   // The size of the box of the half-maps, in grid points: the whole unit cell unless the
+   // parameters give a size. Throw if the box does not fit in the unit cell.
+   clipper::Grid box_grid(const clipper::Xmap<float> &xmap, const coot::locres_params_t &params) {
+
+      std::string fn = "coot::local_resolution(): ";
+      const clipper::Grid_sampling &cell_grid = xmap.grid_sampling();
+      const clipper::Coord_grid &size = params.box_size;
+      if (size.u() == 0 && size.v() == 0 && size.w() == 0)
+         return clipper::Grid(cell_grid.nu(), cell_grid.nv(), cell_grid.nw());
+      if (size.u() < 1 || size.v() < 1 || size.w() < 1)
+         throw std::runtime_error(fn + "a side of the box has no grid points");
+      if (size.u() > cell_grid.nu() || size.v() > cell_grid.nv() || size.w() > cell_grid.nw())
+         throw std::runtime_error(fn + "the box is bigger than the unit cell");
+      return clipper::Grid(size.u(), size.v(), size.w());
+   }
+
+   // throw if the windows cannot be used in this box of this map
+   window_geometry_t make_window_geometry(const clipper::Xmap<float> &xmap, const clipper::Grid &grid,
+                                          const coot::locres_params_t &params) {
 
       std::string fn = "coot::local_resolution(): ";
       if (! (params.sampling_A > 0.0f))
@@ -101,9 +118,9 @@ namespace {
       if (! (params.low_resolution_limit_A > 0.0f))
          throw std::runtime_error(fn + "the low resolution limit must be greater than 0");
 
-      const clipper::Grid_sampling &grid = xmap.grid_sampling();
       window_geometry_t geom;
-      geom.grid_spacing = xmap.cell().a() / static_cast<double>(grid.nu());
+      geom.grid_spacing = xmap.cell().a() / static_cast<double>(xmap.grid_sampling().nu());
+      // the longest side of the box, which is RELION's box
       geom.map_length = geom.grid_spacing * static_cast<double>(std::max(grid.nu(), std::max(grid.nv(), grid.nw())));
       // RELION rounds each of these to a whole number of grid points too
       geom.step        = static_cast<int>(std::lround(params.sampling_A    / geom.grid_spacing));
@@ -128,16 +145,17 @@ namespace {
       return geom;
    }
 
-   // Copy a P1 map to a vector that can be indexed by dense_index()
-   std::vector<float> dense_map(const clipper::Xmap<float> &xmap) {
+   // Copy the box of a P1 map that starts at this grid point to a vector that can be indexed
+   // by dense_index(). The box can wrap around the edge of the unit cell.
+   std::vector<float> dense_map(const clipper::Xmap<float> &xmap, const clipper::Coord_grid &origin,
+                                const clipper::Grid &grid) {
 
-      const clipper::Grid_sampling &grid = xmap.grid_sampling();
       std::vector<float> dense(static_cast<std::size_t>(grid.nu()) * grid.nv() * grid.nw());
       std::size_t idx = 0;
       clipper::Xmap_base::Map_reference_coord ix(xmap);
       for (int u=0; u<grid.nu(); u++) {
          for (int v=0; v<grid.nv(); v++) {
-            ix.set_coord(clipper::Coord_grid(u, v, 0));
+            ix.set_coord(origin + clipper::Coord_grid(u, v, 0));
             for (int w=0; w<grid.nw(); w++) {
                dense[idx++] = xmap[ix];
                ix.next_w();
@@ -155,7 +173,7 @@ namespace {
    // Unlike RELION, this does not transform the map on its own grid if a side of that has a
    // prime factor greater than 7 (314 is 2 x 157, and slow). The map is then transformed in
    // the smallest box that has none, the rest of which is 0, and cut out of it afterwards.
-   std::vector<float> phase_randomized(const std::vector<float> &map, const clipper::Grid_sampling &grid,
+   std::vector<float> phase_randomized(const std::vector<float> &map, const clipper::Grid &grid,
                                        const window_geometry_t &geom, std::mt19937 *generator_p) {
 
       clipper::Grid_sampling fft_grid(fft_size(grid.nu()), fft_size(grid.nv()), fft_size(grid.nw()));
@@ -230,13 +248,13 @@ namespace {
       return weights;
    }
 
-   // Call func(map_idx, weight, i, j, k) for each grid point of the map at which the window
+   // Call func(map_idx, weight, i, j, k) for each grid point of the box at which the window
    // centred at "centre" has some weight. map_idx is the dense_index() of that grid point and
    // i, j, k are its indices in the cube that holds the window. A window does not wrap around
-   // to the other side of the map: the part of it that is outside the map is left out, as it
+   // to the other side of the box: the part of it that is outside the box is left out, as it
    // is by RELION (a cryo-EM map is not periodic).
    template <typename T>
-   void for_each_window_point(const clipper::Grid_sampling &grid, const clipper::Coord_grid &centre,
+   void for_each_window_point(const clipper::Grid &grid, const clipper::Coord_grid &centre,
                               const std::vector<float> &weights, const window_geometry_t &geom, T func) {
 
       int n = geom.n_sub;
@@ -259,7 +277,7 @@ namespace {
    }
 
    // Does the window centred here have any weight at a grid point that is inside the mask?
-   bool window_reaches_mask(const std::vector<float> &mask, const clipper::Grid_sampling &grid,
+   bool window_reaches_mask(const std::vector<float> &mask, const clipper::Grid &grid,
                             const clipper::Coord_grid &centre, const std::vector<float> &weights,
                             const window_geometry_t &geom, float mask_threshold) {
 
@@ -272,12 +290,12 @@ namespace {
       return reaches;
    }
 
-   // The centres of the windows: the grid points whose indices are multiples of the step,
-   // inside the ellipsoid that fits in the cell less the mask radius, and that reach the
-   // mask if there is one (mask is empty if there is not). For a cubic cell these are
+   // The centres of the windows: the grid points of the box whose indices in it are multiples
+   // of the step, inside the ellipsoid that fits in the box less the mask radius, and that reach
+   // the mask if there is one (mask is empty if there is not). For a cubic box these are
    // RELION's windows, in RELION's order.
    std::vector<clipper::Coord_grid>
-   window_centres(const clipper::Grid_sampling &grid, const window_geometry_t &geom,
+   window_centres(const clipper::Grid &grid, const window_geometry_t &geom,
                   const std::vector<float> &weights, const std::vector<float> &mask, float mask_threshold) {
 
       std::vector<clipper::Coord_grid> centres;
@@ -359,7 +377,7 @@ namespace {
    // The FSC of two maps in the window centred here, for each shell of the transform of the
    // cube that holds the window: multiply both maps by the window and Fourier transform them.
    std::vector<double> window_fsc(const std::vector<float> &map_1, const std::vector<float> &map_2,
-                                  const clipper::Grid_sampling &grid, const clipper::Coord_grid &centre,
+                                  const clipper::Grid &grid, const clipper::Coord_grid &centre,
                                   const std::vector<float> &weights, const std::vector<unsigned short> &shell_table,
                                   const window_geometry_t &geom) {
 
@@ -406,7 +424,7 @@ namespace {
    // corrected for what the window alone gives, which is the FSC of those maps in the window.
    double window_resolution(const std::vector<float> &map_1, const std::vector<float> &map_2,
                             const std::vector<float> *random_1_p, const std::vector<float> *random_2_p,
-                            const clipper::Grid_sampling &grid, const clipper::Coord_grid &centre,
+                            const clipper::Grid &grid, const clipper::Coord_grid &centre,
                             const std::vector<float> &weights, const std::vector<unsigned short> &shell_table,
                             const window_geometry_t &geom, const coot::locres_params_t &params) {
 
@@ -452,19 +470,22 @@ coot::local_resolution(const clipper::Xmap<float> &half_1, const clipper::Xmap<f
                        const clipper::Xmap<float> *xmap_mask_p, const coot::locres_params_t &params) {
 
    check_maps(half_1, half_2, xmap_mask_p);
-   const clipper::Grid_sampling &grid = half_1.grid_sampling();
-   window_geometry_t geom = make_window_geometry(half_1, params);
+   // Everything is done in the box of the half-maps, which starts at the grid point box_origin
+   // of the unit cell. grid is the size of the box.
+   const clipper::Coord_grid &origin = params.box_origin;
+   const clipper::Grid grid = box_grid(half_1, params);
+   window_geometry_t geom = make_window_geometry(half_1, grid, params);
    std::vector<float> weights = window_weights(geom);
    std::vector<float> mask;
    if (xmap_mask_p)
-      mask = dense_map(*xmap_mask_p);
+      mask = dense_map(*xmap_mask_p, origin, grid);
    std::vector<clipper::Coord_grid> centres = window_centres(grid, geom, weights, mask, params.mask_threshold);
 
    // the resolution of each window
    std::vector<double> resolutions(centres.size(), 0.0);
    {
-      std::vector<float> map_1 = dense_map(half_1);
-      std::vector<float> map_2 = dense_map(half_2);
+      std::vector<float> map_1 = dense_map(half_1, origin, grid);
+      std::vector<float> map_2 = dense_map(half_2, origin, grid);
       std::vector<float> random_1;
       std::vector<float> random_2;
       if (params.phase_randomization) {
@@ -502,17 +523,25 @@ coot::local_resolution(const clipper::Xmap<float> &half_1, const clipper::Xmap<f
    // What a grid point outside the mask is given. It is not a resolution that a grid point
    // inside the mask can have, and it is on the poor side of them all, not the good side.
    const float outside_the_mask = 99.9f;
-   clipper::Xmap<float> xmap_resolution(half_1.spacegroup(), half_1.cell(), grid);
+   const clipper::Grid_sampling &cell_grid = half_1.grid_sampling();
+   clipper::Xmap<float> xmap_resolution(half_1.spacegroup(), half_1.cell(), cell_grid);
    clipper::Xmap_base::Map_reference_index ix;
    for (ix = xmap_resolution.first(); !ix.last(); ix.next()) {
-      clipper::Coord_grid c = ix.coord();
-      std::size_t map_idx = dense_index(grid, c.u(), c.v(), c.w());
       float resolution = 0.0f; // no window reaches this grid point
-      bool inside_mask = mask.empty() || mask[map_idx] > params.mask_threshold;
-      if (! inside_mask)
-         resolution = outside_the_mask;
-      else if (sum_weights_over_resolution[map_idx] > 0.0f)
-         resolution = sum_weights[map_idx] / sum_weights_over_resolution[map_idx];
+      // where this grid point is in the box
+      clipper::Coord_grid c = (ix.coord() - origin).unit(cell_grid);
+      if (c.u() < grid.nu() && c.v() < grid.nv() && c.w() < grid.nw()) {
+         std::size_t map_idx = dense_index(grid, c.u(), c.v(), c.w());
+         bool inside_mask = mask.empty() || mask[map_idx] > params.mask_threshold;
+         if (! inside_mask)
+            resolution = outside_the_mask;
+         else if (sum_weights_over_resolution[map_idx] > 0.0f)
+            resolution = sum_weights[map_idx] / sum_weights_over_resolution[map_idx];
+      } else {
+         // outside the box, which a box smaller than the unit cell has
+         if (xmap_mask_p && !(xmap_mask_p->get_data(ix.coord()) > params.mask_threshold))
+            resolution = outside_the_mask;
+      }
       xmap_resolution[ix] = resolution;
    }
    return xmap_resolution;
