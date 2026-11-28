@@ -1,6 +1,7 @@
 
 // there are the only two that we need from c-interface.h
 #include "c-interface.h"
+#include "c-interface-gtk-widgets.h" // for show_screenshot_dialog()
 #include "cc-interface.hh"
 #include "glib.h"
 #include "key-bindings.hh"
@@ -163,6 +164,7 @@ graphics_info_t::print_key_bindings() {
       std::make_pair("Right",   GDK_KEY_Right),
       std::make_pair("Up",      GDK_KEY_Up),
       std::make_pair("Down",    GDK_KEY_Down),
+      std::make_pair("Print",   GDK_KEY_Print),
    };
 
    // std::map<keyboard_key_t, key_bindings_t> key_bindings_map;
@@ -918,6 +920,9 @@ graphics_info_t::setup_key_bindings() {
    kb_vec.push_back(std::pair<keyboard_key_t, key_bindings_t>(GDK_KEY_3,      key_bindings_t(l33, "Clipping Back Reduce")));
    kb_vec.push_back(std::pair<keyboard_key_t, key_bindings_t>(GDK_KEY_4,      key_bindings_t(l34, "Clipping Back Expand")));
    kb_vec.push_back(std::pair<keyboard_key_t, key_bindings_t>(GDK_KEY_F8,     key_bindings_t(l35, "Show Display Manager")));
+
+   auto l_screenshot = [] () { show_screenshot_dialog(); return gboolean(TRUE); };
+   kb_vec.push_back(std::pair<keyboard_key_t, key_bindings_t>(GDK_KEY_Print,  key_bindings_t(l_screenshot, "Screenshot")));
 
    // map radius
    kb_vec.push_back(std::pair<keyboard_key_t, key_bindings_t>(GDK_KEY_bracketleft,  key_bindings_t(l41, "Decrease Map Radius")));

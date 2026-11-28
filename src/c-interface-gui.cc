@@ -2081,6 +2081,17 @@ GtkWidget *coot_screendump_chooser() {
    return w;
 }
 
+// used by the Screenshot menu item and the Print key-binding
+void show_screenshot_dialog() {
+
+   GtkWidget *file_chooser = coot_screendump_chooser();
+   set_transient_and_position(COOT_UNDEFINED_WINDOW, file_chooser);
+   g_object_set_data(G_OBJECT(file_chooser), "image_type", GINT_TO_POINTER(COOT_SCREENDUMP_SIMPLE));
+   gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(file_chooser), "coot-screendump.tga");
+   gtk_widget_set_visible(file_chooser, TRUE);
+   check_for_dark_blue_density(); // give a dialog if density it too dark (blue)
+}
+
 
 void set_directory_for_coot_file_chooser(GtkWidget *coords_chooser) {
 

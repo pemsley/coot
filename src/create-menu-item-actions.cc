@@ -4715,18 +4715,12 @@ tube_helices_action(G_GNUC_UNUSED GSimpleAction *simple_action,
    graphics_info_t::graphics_grab_focus();
 }
 
-
 void
 screenshot_action(G_GNUC_UNUSED GSimpleAction *simple_action,
                   G_GNUC_UNUSED GVariant *parameter,
                   G_GNUC_UNUSED gpointer user_data) {
-    GtkWidget *file_chooser = coot_screendump_chooser();
 
-    set_transient_and_position(COOT_UNDEFINED_WINDOW, file_chooser);
-    g_object_set_data(G_OBJECT(file_chooser), "image_type", GINT_TO_POINTER(COOT_SCREENDUMP_SIMPLE));
-    gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(file_chooser), "coot-screendump.tga");
-    gtk_widget_set_visible(file_chooser, TRUE);
-    check_for_dark_blue_density(); /* give a dialog if density it too dark (blue) */
+   show_screenshot_dialog();
 }
 
 void

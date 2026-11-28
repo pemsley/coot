@@ -140,6 +140,9 @@ GtkWidget *coot_save_symmetry_chooser();
 
 GtkWidget *coot_screendump_chooser();
 
+//! \brief show the screenshot (screendump) file-chooser dialog
+void show_screenshot_dialog();
+
 void set_directory_for_coot_file_chooser(GtkWidget *w);
 
 const char *coot_file_chooser_file_name(GtkWidget *widget);
