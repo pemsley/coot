@@ -1,0 +1,212 @@
+
+// Tests for curved-helix-rod: HELANAL helix axis points, the polynomial path fit
+// and the rod mesh along it. Links only MoleculesToTriangles, clipper and mmdb.
+
+#include <cmath>
+#include <iostream>
+#include <string>
+#include <vector>
+#include <clipper/core/coords.h>
+
+#include "curved-helix-rod.hh"
+
+// An ideal CA helix along z: radius r, rise and twist (degrees) per residue.
+static std::vector<clipper::Coord_orth>
+ideal_helix_cas(unsigned int n, double r=2.3, double rise=1.5, double twist_deg=100.0) {
+
+   std::vector<clipper::Coord_orth> v;
+   double tw = twist_deg * M_PI / 180.0;
+   for (unsigned int i=0; i<n; i++) {
+      double a = tw * static_cast<double>(i);
+      v.push_back(clipper::Coord_orth(r * cos(a), r * sin(a), rise * static_cast<double>(i)));
+   }
+   return v;
+}
+
+// An ideal CA helix wound around the arc c(s) = (R - R cos(s/R), 0, R sin(s/R)),
+// which starts at the origin heading along z and bends towards +x (centre (R,0,0)).
+static std::vector<clipper::Coord_orth>
+arc_helix_cas(unsigned int n, double R, double r=2.3, double rise=1.5, double twist_deg=100.0) {
+
+   std::vector<clipper::Coord_orth> v;
+   double tw = twist_deg * M_PI / 180.0;
+   for (unsigned int i=0; i<n; i++) {
+      double s = rise * static_cast<double>(i);
+      double phi = s / R;
+      double a = tw * static_cast<double>(i);
+      clipper::Coord_orth c(R - R * cos(phi), 0.0, R * sin(phi));
+      clipper::Coord_orth N(cos(phi), 0.0, -sin(phi));
+      clipper::Coord_orth B(0.0, 1.0, 0.0);
+      v.push_back(c + r * cos(a) * N + r * sin(a) * B);
+   }
+   return v;
+}
+
+static double distance_to_arc(const clipper::Coord_orth &p, double R) {
+   double dxz = sqrt((p.x() - R) * (p.x() - R) + p.z() * p.z());
+   return sqrt((dxz - R) * (dxz - R) + p.y() * p.y());
+}
+
+static double distance_from_z_axis(const clipper::Coord_orth &p) {
+   return sqrt(p.x() * p.x() + p.y() * p.y());
+}
+
+static bool is_finite(const clipper::Coord_orth &p) {
+   return std::isfinite(p.x()) && std::isfinite(p.y()) && std::isfinite(p.z());
+}
+
+static std::vector<std::pair<double, clipper::Coord_orth> >
+as_t_and_points(const std::vector<coot::m2t::helix_axis_point_t> &aps) {
+   std::vector<std::pair<double, clipper::Coord_orth> > v;
+   for (const auto &ap : aps)
+      v.push_back(std::make_pair(ap.t, ap.pos));
+   return v;
+}
+
+static int fail(const std::string &name, const std::string &detail) {
+   std::cout << "FAIL " << name << ": " << detail << std::endl;
+   return 0;
+}
+
+static int pass(const std::string &name) {
+   std::cout << "PASS " << name << std::endl;
+   return 1;
+}
+
+int test_axis_points_ideal_helix() {
+
+   std::string name = "test_axis_points_ideal_helix";
+   std::vector<coot::m2t::helix_axis_point_t> aps = coot::m2t::helix_axis_points(ideal_helix_cas(12));
+   if (aps.size() != 18) return fail(name, "n points " + std::to_string(aps.size()) + " want 18");
+   for (unsigned int i=0; i<9; i++) {
+      if (aps[2*i].t != static_cast<double>(i+1) || aps[2*i+1].t != static_cast<double>(i+2))
+         return fail(name, "window " + std::to_string(i) + " t values " +
+                     std::to_string(aps[2*i].t) + " " + std::to_string(aps[2*i+1].t));
+   }
+   for (const auto &ap : aps) {
+      if (distance_from_z_axis(ap.pos) > 1e-6) return fail(name, "off axis: " + ap.pos.format());
+      if (std::fabs(ap.radius - 2.3) > 1e-6)   return fail(name, "radius " + std::to_string(ap.radius));
+      if (std::fabs(ap.pos.z() - 1.5 * ap.t) > 1e-6) return fail(name, "z " + std::to_string(ap.pos.z()));
+   }
+   return pass(name);
+}
+
+int test_axis_points_collinear() {
+
+   std::string name = "test_axis_points_collinear";
+   std::vector<clipper::Coord_orth> cas;
+   for (unsigned int i=0; i<8; i++)
+      cas.push_back(clipper::Coord_orth(3.8 * static_cast<double>(i), 0.0, 0.0));
+   std::vector<coot::m2t::helix_axis_point_t> aps = coot::m2t::helix_axis_points(cas);
+   for (const auto &ap : aps)
+      if (! is_finite(ap.pos) || ! std::isfinite(ap.radius)) return fail(name, "NaN point");
+   if (! aps.empty()) return fail(name, "n points " + std::to_string(aps.size()) + " want 0");
+   return pass(name);
+}
+
+int test_axis_points_one_displaced_ca() {
+
+   std::string name = "test_axis_points_one_displaced_ca";
+   std::vector<clipper::Coord_orth> cas = ideal_helix_cas(12);
+   double sf = (2.3 + 0.5) / 2.3; // CA 6 moved 0.5 A radially outward
+   cas[6] = clipper::Coord_orth(cas[6].x() * sf, cas[6].y() * sf, cas[6].z());
+   std::vector<coot::m2t::helix_axis_point_t> aps = coot::m2t::helix_axis_points(cas);
+   // only 4 of the 9 windows include CA 6, so at least the other 5 windows' points remain
+   if (aps.size() < 10) return fail(name, "n points " + std::to_string(aps.size()) + " want >= 10");
+   for (const auto &ap : aps) {
+      if (! is_finite(ap.pos)) return fail(name, "NaN point");
+      if (ap.radius < 1.0 || ap.radius > 4.0) return fail(name, "radius " + std::to_string(ap.radius));
+   }
+   coot::m2t::polynomial_path_t path = coot::m2t::fit_polynomial_path(as_t_and_points(aps));
+   if (! path.is_set()) return fail(name, "path not set");
+   for (double t=0.0; t<=11.0; t+=0.25) {
+      double d = distance_from_z_axis(path.position(t));
+      if (! (d < 0.5)) return fail(name, "t " + std::to_string(t) + " off axis by " + std::to_string(d));
+   }
+   return pass(name);
+}
+
+int test_fit_reproduces_line() {
+
+   std::string name = "test_fit_reproduces_line";
+   std::vector<coot::m2t::helix_axis_point_t> aps = coot::m2t::helix_axis_points(ideal_helix_cas(12));
+   coot::m2t::polynomial_path_t path = coot::m2t::fit_polynomial_path(as_t_and_points(aps));
+   if (path.degree() != 3) return fail(name, "degree " + std::to_string(path.degree()) + " want 3");
+   for (double t=0.0; t<=11.0; t+=0.25) {
+      clipper::Coord_orth p = path.position(t);
+      if (! (distance_from_z_axis(p) < 1e-6)) return fail(name, "off axis at t " + std::to_string(t) + ": " + p.format());
+      if (! (std::fabs(p.z() - 1.5 * t) < 1e-6)) return fail(name, "z at t " + std::to_string(t) + ": " + p.format());
+      clipper::Coord_orth d = path.derivative(t) - clipper::Coord_orth(0.0, 0.0, 1.5);
+      if (! (std::sqrt(d.lengthsq()) < 1e-6)) return fail(name, "derivative at t " + std::to_string(t) + ": " + path.derivative(t).format());
+   }
+   return pass(name);
+}
+
+static int fit_arc_test(const std::string &name, unsigned int n, double R, double tol) {
+
+   std::vector<coot::m2t::helix_axis_point_t> aps = coot::m2t::helix_axis_points(arc_helix_cas(n, R));
+   coot::m2t::polynomial_path_t path = coot::m2t::fit_polynomial_path(as_t_and_points(aps));
+   if (! path.is_set()) return fail(name, "path not set");
+   double d_max = 0.0;
+   for (double t=0.0; t<=static_cast<double>(n-1); t+=0.25) {
+      double d = distance_to_arc(path.position(t), R);
+      if (! (d < tol)) return fail(name, "t " + std::to_string(t) + " off the arc by " + std::to_string(d));
+      if (d > d_max) d_max = d;
+   }
+   std::cout << "INFO " << name << " max distance from the arc " << d_max << std::endl;
+   return pass(name);
+}
+
+int test_fit_arc() {
+   return fit_arc_test("test_fit_arc", 20, 50.0, 0.2);
+}
+
+int test_fit_long_arc() {
+   return fit_arc_test("test_fit_long_arc", 40, 30.0, 1.0);
+}
+
+int test_fit_short_helices() {
+
+   std::string name = "test_fit_short_helices";
+   for (unsigned int n=4; n<=5; n++) {
+      std::vector<coot::m2t::helix_axis_point_t> aps = coot::m2t::helix_axis_points(ideal_helix_cas(n));
+      coot::m2t::polynomial_path_t path = coot::m2t::fit_polynomial_path(as_t_and_points(aps));
+      unsigned int degree_expected = n - 3; // n-2 distinct t
+      if (path.degree() != degree_expected)
+         return fail(name, std::to_string(n) + " CAs: degree " + std::to_string(path.degree()) +
+                     " want " + std::to_string(degree_expected));
+      for (double t=0.0; t<=static_cast<double>(n-1); t+=0.25)
+         if (! is_finite(path.position(t))) return fail(name, std::to_string(n) + " CAs: NaN at t " + std::to_string(t));
+   }
+   return pass(name);
+}
+
+int test_fit_unset() {
+
+   std::string name = "test_fit_unset";
+   std::vector<std::pair<double, clipper::Coord_orth> > one = { {1.0, clipper::Coord_orth(1,2,3)} };
+   if (coot::m2t::fit_polynomial_path(one).is_set()) return fail(name, "single point gave a path");
+   std::vector<std::pair<double, clipper::Coord_orth> > same_t = { {2.0, clipper::Coord_orth(1,2,3)},
+                                                                   {2.0, clipper::Coord_orth(4,5,6)} };
+   if (coot::m2t::fit_polynomial_path(same_t).is_set()) return fail(name, "one distinct t gave a path");
+   return pass(name);
+}
+
+int main(int argc, char **argv) {
+
+   int n_tests = 0;
+   int n_pass = 0;
+   auto run = [&n_tests, &n_pass] (int (*f)()) { n_tests++; n_pass += f(); };
+
+   run(test_axis_points_ideal_helix);
+   run(test_axis_points_collinear);
+   run(test_axis_points_one_displaced_ca);
+   run(test_fit_reproduces_line);
+   run(test_fit_arc);
+   run(test_fit_long_arc);
+   run(test_fit_short_helices);
+   run(test_fit_unset);
+
+   std::cout << n_pass << "/" << n_tests << " passed" << std::endl;
+   return (n_pass == n_tests) ? 0 : 1;
+}
