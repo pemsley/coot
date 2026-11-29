@@ -192,6 +192,118 @@ int test_fit_unset() {
    return pass(name);
 }
 
+static coot::m2t::polynomial_path_t
+fitted_path(const std::vector<clipper::Coord_orth> &cas) {
+   return coot::m2t::fit_polynomial_path(as_t_and_points(coot::m2t::helix_axis_points(cas)));
+}
+
+static const glm::vec4 test_colour(0.5f, 0.1f, 0.1f, 1.0f);
+
+// the ideal helix rod: t 0 to 11, 4 rings per residue (45 rings), radius 2.5, 16 slices
+static coot::m2t::simple_mesh_t ideal_rod() {
+   return coot::m2t::make_polynomial_path_rod_mesh(fitted_path(ideal_helix_cas(12)), 0.0, 11.0,
+                                                   4, 2.5f, 16, test_colour);
+}
+
+static bool is_finite(const glm::vec3 &v) {
+   return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+}
+
+// index of the first triangle whose winding faces against its vertex normals, or -1
+static int first_inward_triangle(const coot::m2t::simple_mesh_t &m) {
+   for (unsigned int i=0; i<m.triangles.size(); i++) {
+      const auto &tri = m.triangles[i];
+      const auto &v0 = m.vertices[tri.point_id[0]];
+      const auto &v1 = m.vertices[tri.point_id[1]];
+      const auto &v2 = m.vertices[tri.point_id[2]];
+      glm::vec3 face_normal = glm::cross(v1.pos - v0.pos, v2.pos - v0.pos);
+      if (! (glm::dot(face_normal, v0.normal + v1.normal + v2.normal) > 0.0f))
+         return i;
+   }
+   return -1;
+}
+
+int test_rod_mesh_counts() {
+
+   std::string name = "test_rod_mesh_counts";
+   coot::m2t::simple_mesh_t m = ideal_rod();
+   if (m.vertices.size() != 754)  return fail(name, "n vertices "  + std::to_string(m.vertices.size())  + " want 754");
+   if (m.triangles.size() != 1440) return fail(name, "n triangles " + std::to_string(m.triangles.size()) + " want 1440");
+   for (const auto &tri : m.triangles)
+      for (unsigned int i=0; i<3; i++)
+         if (tri.point_id[i] >= m.vertices.size()) return fail(name, "index out of range");
+   return pass(name);
+}
+
+int test_rod_mesh_geometry() {
+
+   std::string name = "test_rod_mesh_geometry";
+   coot::m2t::simple_mesh_t m = ideal_rod();
+   if (m.vertices.size() != 754) return fail(name, "n vertices " + std::to_string(m.vertices.size()) + " want 754");
+   for (unsigned int i=0; i<m.vertices.size(); i++) {
+      const auto &v = m.vertices[i];
+      if (! is_finite(v.pos) || ! is_finite(v.normal)) return fail(name, "NaN at vertex " + std::to_string(i));
+      if (std::fabs(glm::length(v.normal) - 1.0f) > 1e-4) return fail(name, "normal length at vertex " + std::to_string(i));
+      if (i < 720) { // side wall
+         float d = std::sqrt(v.pos.x * v.pos.x + v.pos.y * v.pos.y);
+         if (std::fabs(d - 2.5f) > 1e-3) return fail(name, "side vertex " + std::to_string(i) + " at " + std::to_string(d) + " from the axis");
+         if (std::fabs(v.normal.z) > 1e-4) return fail(name, "side normal " + std::to_string(i) + " not perpendicular to z");
+      } else { // caps: 720-736 start, 737-753 end
+         if (v.pos.z < -1e-3 || v.pos.z > 16.5 + 1e-3) return fail(name, "cap vertex z " + std::to_string(v.pos.z));
+         glm::vec3 n_want = (i < 737) ? glm::vec3(0,0,-1) : glm::vec3(0,0,1);
+         if (glm::length(v.normal - n_want) > 1e-4) return fail(name, "cap normal at vertex " + std::to_string(i));
+      }
+   }
+   return pass(name);
+}
+
+int test_rod_mesh_winding() {
+
+   std::string name = "test_rod_mesh_winding";
+   coot::m2t::simple_mesh_t m_line = ideal_rod();
+   coot::m2t::simple_mesh_t m_arc =
+      coot::m2t::make_polynomial_path_rod_mesh(fitted_path(arc_helix_cas(20, 50.0)), 0.0, 19.0,
+                                               4, 2.5f, 16, test_colour);
+   if (m_line.triangles.empty() || m_arc.triangles.empty()) return fail(name, "empty mesh");
+   int i_bad = first_inward_triangle(m_line);
+   if (i_bad != -1) return fail(name, "straight rod triangle " + std::to_string(i_bad) + " winds inward");
+   i_bad = first_inward_triangle(m_arc);
+   if (i_bad != -1) return fail(name, "arc rod triangle " + std::to_string(i_bad) + " winds inward");
+   return pass(name);
+}
+
+int test_rod_mesh_no_twist() {
+
+   std::string name = "test_rod_mesh_no_twist";
+   unsigned int n_slices = 16;
+   unsigned int n_rings = 39 * 4 + 1;
+   coot::m2t::simple_mesh_t m =
+      coot::m2t::make_polynomial_path_rod_mesh(fitted_path(arc_helix_cas(40, 30.0)), 0.0, 39.0,
+                                               4, 2.5f, n_slices, test_colour);
+   if (m.vertices.size() < n_rings * n_slices) return fail(name, "too few vertices " + std::to_string(m.vertices.size()));
+   float cos_10 = std::cos(10.0 * M_PI / 180.0);
+   for (unsigned int k=0; (k+1)<n_rings; k++) {
+      const glm::vec3 &n0 = m.vertices[k * n_slices].normal;
+      const glm::vec3 &n1 = m.vertices[(k+1) * n_slices].normal;
+      if (! (glm::dot(n0, n1) > cos_10)) return fail(name, "slice 0 normal turned > 10 degrees at ring " + std::to_string(k));
+   }
+   return pass(name);
+}
+
+int test_rod_mesh_empty() {
+
+   std::string name = "test_rod_mesh_empty";
+   coot::m2t::polynomial_path_t unset;
+   if (! coot::m2t::make_polynomial_path_rod_mesh(unset, 0.0, 11.0, 4, 2.5f, 16, test_colour).vertices.empty())
+      return fail(name, "unset path gave vertices");
+   coot::m2t::polynomial_path_t path = fitted_path(ideal_helix_cas(12));
+   if (! coot::m2t::make_polynomial_path_rod_mesh(path, 5.0, 5.0, 4, 2.5f, 16, test_colour).vertices.empty())
+      return fail(name, "t_end == t_start gave vertices");
+   if (! coot::m2t::make_polynomial_path_rod_mesh(path, 6.0, 5.0, 4, 2.5f, 16, test_colour).vertices.empty())
+      return fail(name, "t_end < t_start gave vertices");
+   return pass(name);
+}
+
 int main(int argc, char **argv) {
 
    int n_tests = 0;
@@ -206,6 +318,11 @@ int main(int argc, char **argv) {
    run(test_fit_long_arc);
    run(test_fit_short_helices);
    run(test_fit_unset);
+   run(test_rod_mesh_counts);
+   run(test_rod_mesh_geometry);
+   run(test_rod_mesh_winding);
+   run(test_rod_mesh_no_twist);
+   run(test_rod_mesh_empty);
 
    std::cout << n_pass << "/" << n_tests << " passed" << std::endl;
    return (n_pass == n_tests) ? 0 : 1;

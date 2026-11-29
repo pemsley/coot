@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 #include <clipper/core/coords.h>
+#include "m2t-mesh.hh"
 
 namespace coot {
    namespace m2t {
@@ -63,6 +64,27 @@ namespace coot {
       polynomial_path_t
       fit_polynomial_path(const std::vector<std::pair<double, clipper::Coord_orth> > &t_and_points,
                           unsigned int max_degree = 3);
+
+      //! \brief a rod swept along a path, with flat end caps
+      //!
+      //! The rings are oriented by parallel transport, so the rod does not twist.
+      //! The vertices are n_rings * n_slices side-wall vertices (ring by ring), then the start
+      //! cap (its centre, then a ring of n_slices) and then the end cap (likewise), where
+      //! n_rings = ceil((t_end - t_start) * rings_per_unit_t) + 1 (at least 2).
+      //! Every triangle winds counter-clockwise seen from outside.
+      //!
+      //! @param path the path to follow
+      //! @param t_start the t at the start of the rod
+      //! @param t_end the t at the end of the rod
+      //! @param rings_per_unit_t the number of rings per unit of t (e.g. per residue)
+      //! @param radius the radius of the rod
+      //! @param n_slices the number of points in each ring
+      //! @param colour the colour of every vertex
+      //! @return the mesh - empty if the path is unset or t_end <= t_start
+      simple_mesh_t
+      make_polynomial_path_rod_mesh(const polynomial_path_t &path, double t_start, double t_end,
+                                    unsigned int rings_per_unit_t, float radius,
+                                    unsigned int n_slices, const glm::vec4 &colour);
    }
 }
 
