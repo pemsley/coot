@@ -21,7 +21,7 @@ libMoleculesToTrianglesCXXClasses_la_SOURCES=AtomPropertyRampColorRule.cpp	 \
 	oglPolyhedron.cpp MolecularRepresentationInstance.cpp Quaternion.cpp	 \
 	Vector2.cpp Vector3.cpp lfit.c DishyBase.cpp            \
         FlatFanPrimitive.cpp \
-	tubes.cc
+	tubes.cc curved-helix-rod.cc
 
 # I want pkg-config/configure to make MMDB_CPPFLAGS, not MMDB_CFLAGS (but, after some reading,
 # I don't think that's how pkg-config works - oh well).
@@ -62,7 +62,8 @@ include_HEADERS = Quaternion.hpp Vector.hpp Vector2.hpp Vector3.hpp \
    CompoundSelection.h		PositionedEntity.h			lfit.h                          \
    CylinderPoint.h		Renderer.h				oglPolyhedron.h                 \
    CylindersPrimitive.h		RendererGL.h                            RendererGLSL.hpp                \
-   DishyBase.h                  FlatFanPrimitive.h                      tubes.hh
+   DishyBase.h                  FlatFanPrimitive.h                      tubes.hh \
+   curved-helix-rod.hh
 
 # PointLight.hpp: $(top_srcdir)/PointLight.frag $(top_srcdir)/PointLight.vert $(top_srcdir)/ShaderPacker.py
 # python $(top_srcdir)/ShaderPacker.py PointLight $(top_srcdir)
@@ -79,6 +80,12 @@ include_HEADERS = Quaternion.hpp Vector.hpp Vector2.hpp Vector3.hpp \
 # -lrfftw -lfftw -lclipper-core -lclipper-ccp4 -lccp4c -lmmdb2
 
 # check_PROGRAMS=DemoApp
+
+check_PROGRAMS = test-curved-helix-rod
+
+test_curved_helix_rod_SOURCES = test-curved-helix-rod.cc
+test_curved_helix_rod_CPPFLAGS = $(libMoleculesToTrianglesCXXClasses_la_CPPFLAGS)
+test_curved_helix_rod_LDADD = libMoleculesToTrianglesCXXClasses.la $(CLIPPER_LIBS) $(MMDB_LIBS)
 
 # DemoApp_SOURCES=DemoApp.cpp CameraPort.cpp
 

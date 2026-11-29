@@ -114,6 +114,8 @@ molecule_class_info_t::add_molecular_representation(const std::string &atom_sele
       name = "Bendix";
    } else if (style == "TubeHelices") {
       name = "Tube";
+   } else if (style == "TubeCurvedHelices") {
+      name = "Curved Tube";
    } else {
       std::string colour_scheme_label = colour_scheme;
       if (colour_scheme == "Chain" || colour_scheme == "colorChainsScheme") colour_scheme_label = "By Chain";
@@ -191,14 +193,17 @@ molecule_class_info_t::add_molecular_representation(const std::string &atom_sele
       meshes.push_back(mesh);
       meshes.back().setup(material);
 
-   } else if (style == "TubeHelices") {
+   } else if (style == "TubeHelices" || style == "TubeCurvedHelices") {
 
       // A normal Ribbon representation (strand = arrow, coil = thin tube, via the
       // same drawRibbon() everything else uses) with its helix geometry suppressed
-      // (hideHelixGeometry), merged with a straight-cylinder helix mesh (one PCA-fit
-      // axis per helix - see make_straight_cylinder_helices_mesh()) to fill the gap -
-      // so helices come out as smooth rods instead of drawRibbon()'s native per-residue
-      // elliptical sweep, while strand/coil keep their normal cartoon look untouched.
+      // (hideHelixGeometry), merged with a helix-rod mesh to fill the gap - so helices
+      // come out as smooth rods instead of drawRibbon()'s native per-residue elliptical
+      // sweep, while strand/coil keep their normal cartoon look untouched.
+      // "TubeHelices" rods are straight (one PCA-fit axis per helix - see
+      // make_straight_cylinder_helices_mesh()); "TubeCurvedHelices" rods follow the
+      // traced helix axis, so curved helices give curved rods (see
+      // make_curved_cylinder_helices_mesh()).
 
       // local copy: must not mutate the molecule's persistent M2T_int_params, or every
       // future plain Ribbon representation on this molecule would also lose its helices.
@@ -218,7 +223,9 @@ molecule_class_info_t::add_molecular_representation(const std::string &atom_sele
 
       float radius_for_helices = tube_helix_radius;
       unsigned int n_slices_for_helices = 16;
-      coot::m2t::simple_mesh_t helix_mesh =
+      coot::m2t::simple_mesh_t helix_mesh = (style == "TubeCurvedHelices") ?
+         make_curved_cylinder_helices_mesh(atom_sel.mol, atom_selection, radius_for_helices,
+                                           n_slices_for_helices, secondary_structure_usage_flag) :
          make_straight_cylinder_helices_mesh(atom_sel.mol, atom_selection, radius_for_helices,
                                              n_slices_for_helices, secondary_structure_usage_flag);
 

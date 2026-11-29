@@ -74,3 +74,15 @@ make_straight_cylinder_helices_mesh(mmdb::Manager *mol,
                                     float radius_for_helices,
                                     unsigned int n_slices_for_helices,
                                     int secondaryStructureUsageFlag);
+
+//! Like make_straight_cylinder_helices_mesh(), but each helix is one smooth rod that
+//! follows the helix axis, so a curved helix gives a curved rod: the local axis is traced
+//! from the CA atoms (HELANAL), smoothed with a cubic polynomial fit of x(t), y(t), z(t)
+//! and swept with flat end caps - see curved-helix-rod.hh. Used by Coot's
+//! "Tube (curved helices)" representation (style "TubeCurvedHelices").
+coot::m2t::simple_mesh_t
+make_curved_cylinder_helices_mesh(mmdb::Manager *mol,
+                                  const std::string &atom_selection_str,
+                                  float radius_for_helices,
+                                  unsigned int n_slices_for_helices,
+                                  int secondaryStructureUsageFlag);

@@ -4716,6 +4716,26 @@ tube_helices_action(G_GNUC_UNUSED GSimpleAction *simple_action,
 }
 
 void
+tube_curved_helices_action(G_GNUC_UNUSED GSimpleAction *simple_action,
+                           G_GNUC_UNUSED GVariant *parameter,
+                           G_GNUC_UNUSED gpointer user_data) {
+
+   // Like Tube (helices), but each rod follows the traced helix axis, so curved helices give curved rods.
+   std::pair<bool, std::pair<int, coot::atom_spec_t> > pp = active_atom_spec();
+   if (pp.first) {
+      int imol = pp.second.first;
+      std::string colour_scheme = "Helix";
+      std::string atom_selection = "//";
+      std::string style = "TubeCurvedHelices";
+      int secondary_structure_usage_flag = CALC_SECONDARY_STRUCTURE;
+      graphics_info_t g;
+      int status = g.add_molecular_representation(imol, atom_selection, colour_scheme, style,
+                                                  secondary_structure_usage_flag);
+   }
+   graphics_info_t::graphics_grab_focus();
+}
+
+void
 screenshot_action(G_GNUC_UNUSED GSimpleAction *simple_action,
                   G_GNUC_UNUSED GVariant *parameter,
                   G_GNUC_UNUSED gpointer user_data) {
@@ -7118,6 +7138,7 @@ create_actions(GtkApplication *application) {
    add_action(                           "worms_action",                             worms_action);
    add_action(                          "bendix_action",                            bendix_action);
    add_action(                     "tube_helices_action",                      tube_helices_action);
+   add_action(              "tube_curved_helices_action",               tube_curved_helices_action);
 
    add_action( "toggle_display_frames_per_second_action", toggle_display_frames_per_second_action);
 
