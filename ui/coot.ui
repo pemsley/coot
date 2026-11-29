@@ -829,6 +829,11 @@
             <attribute name="api-function">add_molecular_representation_py</attribute>
           </item>
           <item>
+            <attribute name="label">Tube (curved helices)</attribute>
+            <attribute name="action">app.tube_curved_helices_action</attribute>
+            <attribute name="api-function">add_molecular_representation_py</attribute>
+          </item>
+          <item>
             <attribute name="label">Map Caps</attribute>
             <attribute name="action">app.map_caps_action</attribute>
             <attribute name="api-function">add_density_map_cap</attribute>
