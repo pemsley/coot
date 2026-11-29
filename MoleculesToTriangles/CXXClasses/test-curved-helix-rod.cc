@@ -9,6 +9,7 @@
 #include <clipper/core/coords.h>
 
 #include "curved-helix-rod.hh"
+#include "tubes.hh"
 
 // An ideal CA helix along z: radius r, rise and twist (degrees) per residue.
 static std::vector<clipper::Coord_orth>
@@ -304,6 +305,109 @@ int test_rod_mesh_empty() {
    return pass(name);
 }
 
+// A CA-only model: chain A, ALA residues numbered from 1, every residue's SSE set to helix.
+// The residue at index no_atoms_index (if any) gets no atoms at all.
+static mmdb::Manager *
+ca_only_helix_mol(const std::vector<clipper::Coord_orth> &cas, int no_atoms_index = -1) {
+
+   mmdb::Manager *mol = new mmdb::Manager;
+   mmdb::Model *model_p = new mmdb::Model;
+   mmdb::Chain *chain_p = new mmdb::Chain;
+   chain_p->SetChainID("A");
+   model_p->AddChain(chain_p);
+   mol->AddModel(model_p);
+   for (unsigned int i=0; i<cas.size(); i++) {
+      mmdb::Residue *residue_p = new mmdb::Residue;
+      residue_p->SetResID("ALA", i+1, "");
+      chain_p->AddResidue(residue_p);
+      if (static_cast<int>(i) != no_atoms_index) {
+         mmdb::Atom *at = new mmdb::Atom;
+         at->SetAtomName(" CA ");
+         at->SetElementName(" C");
+         at->SetCoordinates(cas[i].x(), cas[i].y(), cas[i].z(), 1.0, 20.0);
+         residue_p->AddAtom(at);
+      }
+   }
+   mol->FinishStructEdit();
+   int n_res = chain_p->GetNumberOfResidues();
+   for (int ires=0; ires<n_res; ires++)
+      chain_p->GetResidue(ires)->SSE = mmdb::SSE_Helix;
+   return mol;
+}
+
+static coot::m2t::simple_mesh_t curved_helices_mesh(mmdb::Manager *mol) {
+   int secondary_structure_usage_flag = 1; // use the per-residue SSE as set
+   return make_curved_cylinder_helices_mesh(mol, "//", 2.5f, 16, secondary_structure_usage_flag);
+}
+
+static bool all_finite(const coot::m2t::simple_mesh_t &m) {
+   for (const auto &v : m.vertices)
+      if (! is_finite(v.pos) || ! is_finite(v.normal)) return false;
+   return true;
+}
+
+int test_curved_mesh_ideal_helix() {
+
+   std::string name = "test_curved_mesh_ideal_helix";
+   mmdb::Manager *mol = ca_only_helix_mol(ideal_helix_cas(12));
+   coot::m2t::simple_mesh_t m = curved_helices_mesh(mol);
+   delete mol;
+   if (m.vertices.size() != 754)   return fail(name, "n vertices "  + std::to_string(m.vertices.size())  + " want 754");
+   if (m.triangles.size() != 1440) return fail(name, "n triangles " + std::to_string(m.triangles.size()) + " want 1440");
+   if (! all_finite(m)) return fail(name, "NaN vertex");
+   glm::vec4 col_want(0.5f, 0.1f, 0.1f, 1.0f);
+   for (const auto &v : m.vertices) {
+      float d = std::sqrt(v.pos.x * v.pos.x + v.pos.y * v.pos.y);
+      if (d > 2.5f + 1e-3f) return fail(name, "vertex " + std::to_string(d) + " from the z axis");
+      if (v.pos.z < -1e-3f || v.pos.z > 16.5f + 1e-3f) return fail(name, "vertex z " + std::to_string(v.pos.z));
+      if (glm::length(v.color - col_want) > 1e-6f) return fail(name, "colour " + std::to_string(v.color.r) + " " +
+                                                               std::to_string(v.color.g) + " " + std::to_string(v.color.b));
+   }
+   return pass(name);
+}
+
+int test_curved_mesh_collinear_fallback() {
+
+   std::string name = "test_curved_mesh_collinear_fallback";
+   std::vector<clipper::Coord_orth> cas;
+   for (unsigned int i=0; i<8; i++)
+      cas.push_back(clipper::Coord_orth(3.8 * static_cast<double>(i), 0.0, 0.0));
+   mmdb::Manager *mol = ca_only_helix_mol(cas);
+   coot::m2t::simple_mesh_t m = curved_helices_mesh(mol);
+   delete mol;
+   if (m.vertices.empty()) return fail(name, "no rod");
+   if (! all_finite(m)) return fail(name, "NaN vertex");
+   for (const auto &v : m.vertices) {
+      float d = std::sqrt(v.pos.y * v.pos.y + v.pos.z * v.pos.z);
+      if (d > 2.5f + 1e-3f) return fail(name, "vertex " + std::to_string(d) + " from the x axis");
+      if (v.pos.x < -1e-3f || v.pos.x > 26.6f + 1e-3f) return fail(name, "vertex x " + std::to_string(v.pos.x));
+   }
+   return pass(name);
+}
+
+int test_curved_mesh_missing_ca() {
+
+   std::string name = "test_curved_mesh_missing_ca";
+   mmdb::Manager *mol = ca_only_helix_mol(ideal_helix_cas(12), 6);
+   coot::m2t::simple_mesh_t m = curved_helices_mesh(mol);
+   delete mol;
+   if (! all_finite(m)) return fail(name, "NaN vertex");
+   unsigned int n_want = (21 * 16 + 34) + (17 * 16 + 34); // rods for helices of 6 and 5 residues
+   if (m.vertices.size() != n_want) return fail(name, "n vertices " + std::to_string(m.vertices.size()) +
+                                                " want " + std::to_string(n_want));
+   return pass(name);
+}
+
+int test_curved_mesh_three_residues() {
+
+   std::string name = "test_curved_mesh_three_residues";
+   mmdb::Manager *mol = ca_only_helix_mol(ideal_helix_cas(3));
+   coot::m2t::simple_mesh_t m = curved_helices_mesh(mol);
+   delete mol;
+   if (! m.vertices.empty()) return fail(name, "n vertices " + std::to_string(m.vertices.size()) + " want 0");
+   return pass(name);
+}
+
 int main(int argc, char **argv) {
 
    int n_tests = 0;
@@ -323,6 +427,10 @@ int main(int argc, char **argv) {
    run(test_rod_mesh_winding);
    run(test_rod_mesh_no_twist);
    run(test_rod_mesh_empty);
+   run(test_curved_mesh_ideal_helix);
+   run(test_curved_mesh_collinear_fallback);
+   run(test_curved_mesh_missing_ca);
+   run(test_curved_mesh_three_residues);
 
    std::cout << n_pass << "/" << n_tests << " passed" << std::endl;
    return (n_pass == n_tests) ? 0 : 1;

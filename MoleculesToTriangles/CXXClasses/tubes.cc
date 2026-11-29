@@ -10,6 +10,7 @@
 #include "MoleculesToTriangles/CXXSurface/CXXCoord.h"
 #include "mmdb2/mmdb_selmngr.h"
 #include "tubes.hh"
+#include "curved-helix-rod.hh"
 
 void secondary_structure_header_to_residue_sse(mmdb::Manager *mol);
 
@@ -1403,4 +1404,106 @@ make_straight_cylinder_helices_mesh(mmdb::Manager *mol,
 
    const auto &helices = helices_and_coils_pair.first;
    return make_mesh_for_straight_helical_representation(helices, radius_for_helices, n_slices_for_helices);
+}
+
+// the same golden-angle hue stepping as get_helix_colour() in
+// make_mesh_for_straight_helical_representation(), so curved and straight rods match
+static glm::vec4
+curved_helix_colour(unsigned int ih) {
+
+   double hue = fmod(static_cast<double>(ih) * 137.508, 360.0); // golden angle
+   double sat = 0.8;
+   double val = 0.5;
+   double c = val * sat;
+   double x = c * (1 - fabs(fmod(hue / 60.0, 2) - 1));
+   double m = val - c;
+   double r, g, b;
+   if (hue < 60) {
+      r = c; g = x; b = 0;
+   } else if (hue < 120) {
+      r = x; g = c; b = 0;
+   } else if (hue < 180) {
+      r = 0; g = c; b = x;
+   } else if (hue < 240) {
+      r = 0; g = x; b = c;
+   } else if (hue < 300) {
+      r = x; g = 0; b = c;
+   } else {
+      r = c; g = 0; b = x;
+   }
+   return glm::vec4(r+m, g+m, b+m, 1.0f);
+}
+
+// One rod per helix along its traced axis (see curved-helix-rod.hh). A helix with no
+// usable 4-CA window (e.g. collinear CAs) gets a straight rod along a line fitted
+// through its CAs, so that the hidden Ribbon helix doesn't leave a hole.
+static coot::m2t::simple_mesh_t
+make_mesh_for_curved_helical_representation(const std::vector<helix_residues_info_t> &helices,
+                                            float radius_for_helices,
+                                            unsigned int n_slices_for_helices) {
+
+   const unsigned int rings_per_residue = 4;
+   coot::m2t::simple_mesh_t m;
+   for (unsigned int ih=0; ih<helices.size(); ih++) {
+      const auto &helix = helices[ih];
+      if (helix.size() > 3) {
+         std::vector<clipper::Coord_orth> ca_pts;
+         for (const auto &rp : helix.residues) {
+            mmdb::Atom *ca_at = rp.first->GetAtom(" CA "); // PDBv3 FIXME
+            if (ca_at)
+               ca_pts.push_back(clipper::Coord_orth(ca_at->x, ca_at->y, ca_at->z));
+         }
+         if (ca_pts.size() > 3) {
+            std::vector<coot::m2t::helix_axis_point_t> axis_points = coot::m2t::helix_axis_points(ca_pts);
+            std::vector<std::pair<double, clipper::Coord_orth> > t_and_points;
+            for (const auto &ap : axis_points)
+               t_and_points.push_back(std::make_pair(ap.t, ap.pos));
+            coot::m2t::polynomial_path_t path = coot::m2t::fit_polynomial_path(t_and_points);
+            if (! path.is_set()) {
+               std::vector<std::pair<double, clipper::Coord_orth> > t_and_cas;
+               for (unsigned int i=0; i<ca_pts.size(); i++)
+                  t_and_cas.push_back(std::make_pair(static_cast<double>(i), ca_pts[i]));
+               path = coot::m2t::fit_polynomial_path(t_and_cas, 1);
+            }
+            double t_end = static_cast<double>(ca_pts.size() - 1);
+            coot::m2t::simple_mesh_t rod =
+               coot::m2t::make_polynomial_path_rod_mesh(path, 0.0, t_end, rings_per_residue,
+                                                        radius_for_helices, n_slices_for_helices,
+                                                        curved_helix_colour(ih));
+            m.add_submesh(rod);
+         }
+      }
+   }
+   return m;
+}
+
+coot::m2t::simple_mesh_t
+make_curved_cylinder_helices_mesh(mmdb::Manager *mol,
+                                  const std::string &atom_selection_str,
+                                  float radius_for_helices,
+                                  unsigned int n_slices_for_helices,
+                                  int secondaryStructureUsageFlag) {
+
+   if (secondaryStructureUsageFlag == 2) { // CALC_SECONDARY_STRUCTURE in MyMolecule
+      int nModels = mol->GetNumberOfModels();
+      for (int iModel = 1; iModel <= nModels; iModel++){
+         mmdb::Model *model = mol->GetModel(iModel);
+         model->CalcSecStructure(true);
+      }
+   }
+
+   if (secondaryStructureUsageFlag == 0)
+      secondary_structure_header_to_residue_sse(mol);
+
+   int sel_hnd = mol->NewSelection();
+   mol->Select(sel_hnd, mmdb::STYPE_RESIDUE, atom_selection_str.c_str(), mmdb::SKEY_NEW);
+
+   bool use_header = (secondaryStructureUsageFlag == 0); // USE_HEADER_INFO in MyMolecule
+   helix_residues_info_t::end_cap_style end_cap_style = helix_residues_info_t::end_cap_style::FLAT;
+   std::pair<std::vector<helix_residues_info_t>, std::vector<coil_residues_info_t> >
+      helices_and_coils_pair = make_coil_splines_and_helicies(mol, sel_hnd, use_header, end_cap_style);
+   mol->DeleteSelection(sel_hnd);
+
+   const auto &helices = helices_and_coils_pair.first;
+   return make_mesh_for_curved_helical_representation(helices, radius_for_helices, n_slices_for_helices);
 }
