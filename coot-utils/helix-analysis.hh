@@ -46,13 +46,19 @@ namespace coot {
          resno_start = resno_start_in;
          quad = quad_in;
          torsion = clipper::Util::d2rad(t);
+         twist = 0.0;
+         rise = 0.0;
+         radius = 0.0;
          calc_A();
          calc_B();
       }
       int resno_start; // start of this quad
       atom_quad quad;
       double torsion;
-   }; 
+      double twist;  // rotation per residue about the helix axis, 0 to pi
+      double rise;   // translation per residue along the axis (A): positive for a right-handed helix
+      double radius; // of the helix, in A
+   };
 
    class helix_params_container_t {
       // get the set of atoms starting from the given residue serial number.

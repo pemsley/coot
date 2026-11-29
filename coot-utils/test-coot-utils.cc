@@ -289,26 +289,59 @@ int test_glyco_tree() {
    return 0;
 }
 
-int test_helix_analysis() {
+// A CA-only helix along z, chain A, residues numbered from 1: radius r, rise h (A)
+// and twist (degrees) per residue. Positive twist with positive rise is right-handed.
+static mmdb::Manager *
+ideal_ca_helix(int n_residues, double r, double h, double twist_deg) {
 
    mmdb::Manager *mol = new mmdb::Manager;
-   // std::string file_name = "theor-helix-down-z.pdb";
-   std::string file_name = "helix-just-off-z.pdb";
-   // file_name = "../src/pdb2qc1-sans-sans-ASN.pdb";
-   coot::residue_spec_t spec("A", 10, "");
-   // coot::residue_spec_t spec("B", 201, "");
-
-   mol->ReadCoorFile(file_name.c_str());
-   mmdb::Residue *r = coot::util::get_residue(spec, mol);
-   if (! r) {
-      std::cout << "No residue " << spec << std::endl;
-   } else {
-      coot::helix_params_container_t h;
-      // h.make(mol, "B", 201, 207);
-      h.make(mol, "A", 10, 15);
+   mmdb::Model *model_p = new mmdb::Model;
+   mmdb::Chain *chain_p = new mmdb::Chain;
+   chain_p->SetChainID("A");
+   model_p->AddChain(chain_p);
+   mol->AddModel(model_p);
+   for (int i=0; i<n_residues; i++) {
+      double a = clipper::Util::d2rad(twist_deg) * static_cast<double>(i);
+      mmdb::Residue *residue_p = new mmdb::Residue;
+      residue_p->SetResID("ALA", i+1, "");
+      chain_p->AddResidue(residue_p);
+      mmdb::Atom *at = new mmdb::Atom;
+      at->SetAtomName(" CA ");
+      at->SetElementName(" C");
+      at->SetCoordinates(r * cos(a), r * sin(a), h * static_cast<double>(i), 1.0, 20.0);
+      residue_p->AddAtom(at);
    }
-   delete mol;
-   return 0;
+   mol->FinishStructEdit();
+   return mol;
+}
+
+int test_helix_analysis() {
+
+   // An ideal CA alpha helix (100 degrees and 1.5 A per residue, radius 2.3 A) and its
+   // mirror image. The twist is unsigned; the hand is carried by the sign of the rise.
+   int status = 1;
+   const double r = 2.3, h = 1.5, twist = 100.0, tol = 1e-6;
+
+   for (int hand=1; hand>=-1; hand-=2) {
+      std::string hand_name = (hand == 1) ? "right-handed" : "left-handed";
+      mmdb::Manager *mol = ideal_ca_helix(12, r, h, hand * twist);
+      coot::helix_params_container_t hpc;
+      hpc.make(mol, "A", 1, 10);
+      if (hpc.params.empty()) { std::cout << "FAIL " << hand_name << " no helix params\n"; status = 0; }
+      for (const auto &hp : hpc.params) {
+         double tw = clipper::Util::rad2d(hp.twist);
+         if (std::fabs(tw - twist) > 1e-4)
+            { std::cout << "FAIL " << hand_name << " twist: " << tw << " want " << twist << "\n"; status = 0; }
+         if (std::fabs(hp.rise - hand * h) > tol)
+            { std::cout << "FAIL " << hand_name << " rise: " << hp.rise << " want " << hand * h << "\n"; status = 0; }
+         if (std::fabs(hp.radius - r) > tol)
+            { std::cout << "FAIL " << hand_name << " radius: " << hp.radius << " want " << r << "\n"; status = 0; }
+      }
+      delete mol;
+   }
+
+   if (status) std::cout << "PASS test_helix_analysis\n";
+   return status;
 }
 
 #include <fstream>
@@ -1827,7 +1860,7 @@ int main(int argc, char **argv) {
    if (false)
       test_glyco_tree();
 
-   if (false)
+   if (true)
       test_helix_analysis();
 
    if (false)

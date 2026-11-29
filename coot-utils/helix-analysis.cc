@@ -56,6 +56,7 @@ coot::helix_params_container_t::make(mmdb::Manager *mol_in, const std::string ch
                   if (quad.filled_p()) {
                      double tors = quad.torsion();
                      helix_params_t t(resno, quad, tors);
+                     params.push_back(t);
                   }
                }
             }
@@ -140,20 +141,27 @@ coot::helix_params_t::calc_B() {
                 << " cos(theta): " << cos_theta << " "
                 << " sin(theta): " << sin_theta << std::endl;
 
+      if (sin_theta < 1e-6) {
+         std::cout << "WARNING:: helix_params_t: no twist - not a helix" << std::endl;
+         return;
+      }
+
       clipper::Coord_orth e_xi(C.unit());
       clipper::Coord_orth c_crossed(clipper::Coord_orth::cross(C, C_pr));
 
-      // Let's try another method to get to sin theta:
-      // d sin(theta) = B.(CxC')/C^2
-      // 
-      // double d_sin_theta = clipper::Coord_orth::dot(B, c_crossed)/(len_C*len_C);
-      // Oh, what is d?  Fail...
-      
-      
-      clipper::Coord_orth e_zeta(c_crossed.x() * sin_theta/(len_C*len_C),
-                                 c_crossed.y() * sin_theta/(len_C*len_C),
-                                 c_crossed.z() * sin_theta/(len_C*len_C));
+      // |C x C'| = |C|^2 sin(theta), so this is the unit vector along the helix axis
+      double zeta_scale = 1.0/(len_C * len_C * sin_theta);
+      clipper::Coord_orth e_zeta(c_crossed.x() * zeta_scale,
+                                 c_crossed.y() * zeta_scale,
+                                 c_crossed.z() * zeta_scale);
       clipper::Coord_orth e_nu(clipper::Coord_orth::cross(e_zeta, e_xi));
+
+      // Successive bond vectors have the same component along the axis, which is the
+      // rise per residue (the "d" of d sin(theta) = B.(CxC')/C^2). C is the difference of
+      // two successive chords of the projected circle, so |C| = 2 radius (1 - cos(theta)).
+      twist  = theta;
+      rise   = clipper::Coord_orth::dot(B, e_zeta);
+      radius = len_C/(2.0 * (1.0 - cos_theta));
 
        std::cout << "C: " << C.format() << " "
                  << "B_pr " << B_pr.format() << " "
@@ -182,11 +190,11 @@ coot::helix_params_t::calc_B() {
       std::cout << "abits: " << a_bits_2.format() << " length: " << sqrt(a_bits_2.lengthsq())
                 << std::endl;
 
-      // half sin theta
-      double hst = 0.5 * sin (theta);
-      clipper::Coord_orth e_zeta_2(a_bits.x() * hst,
-                                   a_bits.y() * hst,
-                                   a_bits.z() * hst);
+      // the antisymmetric part of A is 2 sin(theta) times the unit rotation axis
+      double inv_2st = 1.0/(2.0 * sin_theta);
+      clipper::Coord_orth e_zeta_2(a_bits.x() * inv_2st,
+                                   a_bits.y() * inv_2st,
+                                   a_bits.z() * inv_2st);
 
       std::cout << "e_zeta_2: " << e_zeta_2.format() << " length: "
                 << sqrt(e_zeta_2.lengthsq()) << std::endl;
