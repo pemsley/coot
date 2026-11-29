@@ -1,5 +1,13 @@
 --- Items---
 
+o bind Printscr to screenshot
+
+o Read the thread-related libcootapi pull request
+
+o how to get servalcat to write hydrogen atoms with nuclear distances
+
+o drag residue selection box over PAE plot
+
 o When merging molecules, Try to keep the same chain id for the
   incoming chain.
 
@@ -22,12 +30,8 @@ o "Intelligent" (multi-file) Open dialog
 
 o outline mode only.
 
-o drag residue selection box over PAE plot
-
 o can a molecular Jiggle (of some sort) be used to improve the
   Rama plot?
-
-o bind printscr to screenshot
 
 o look at the axis for virtual trackbal spherical mode
 * Is fine.

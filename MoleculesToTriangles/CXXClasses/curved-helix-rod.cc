@@ -50,6 +50,11 @@ coot::m2t::polynomial_path_t::degree() const {
 clipper::Coord_orth
 coot::m2t::polynomial_path_t::position(double t) const {
 
+   // Outside the fitted range, continue in a straight line along the end tangent: a
+   // polynomial extrapolated far from its data can head off anywhere.
+   if (t < t_low)  return position(t_low)  + (t - t_low)  * derivative(t_low);
+   if (t > t_high) return position(t_high) + (t - t_high) * derivative(t_high);
+
    double s = 2.0 * (t - t_low) / (t_high - t_low) - 1.0;
    double x = 0.0, y = 0.0, z = 0.0;
    for (unsigned int k=cx.size(); k-- > 0; ) { // Horner
@@ -63,6 +68,8 @@ coot::m2t::polynomial_path_t::position(double t) const {
 clipper::Coord_orth
 coot::m2t::polynomial_path_t::derivative(double t) const {
 
+   if (t < t_low)  t = t_low;  // the straight-line continuation of position()
+   if (t > t_high) t = t_high;
    double s = 2.0 * (t - t_low) / (t_high - t_low) - 1.0;
    double dx = 0.0, dy = 0.0, dz = 0.0;
    for (unsigned int k=cx.size(); k-- > 1; ) { // Horner on k c_k s^(k-1)
@@ -147,6 +154,33 @@ coot::m2t::fit_polynomial_path(const std::vector<std::pair<double, clipper::Coor
    path.t_low  = t_low;
    path.t_high = t_high;
    return path;
+}
+
+coot::m2t::polynomial_path_t
+coot::m2t::helix_rod_path(const std::vector<clipper::Coord_orth> &ca_positions) {
+
+   std::vector<std::pair<double, clipper::Coord_orth> > t_and_points;
+   std::vector<double> ts;
+   for (const auto &ap : helix_axis_points(ca_positions)) {
+      t_and_points.push_back(std::make_pair(ap.t, ap.pos));
+      ts.push_back(ap.t);
+   }
+   std::sort(ts.begin(), ts.end());
+   unsigned int n_distinct_t = std::unique(ts.begin(), ts.end()) - ts.begin();
+   unsigned int n_possible_t = (ca_positions.size() > 2) ? ca_positions.size() - 2 : 0;
+   unsigned int n_needed_t = std::max(2u, (n_possible_t + 1) / 2);
+
+   if (n_distinct_t >= n_needed_t) {
+      polynomial_path_t path = fit_polynomial_path(t_and_points);
+      if (path.is_set())
+         return path;
+   }
+
+   // too little of the axis is defined: a straight line through the CAs
+   std::vector<std::pair<double, clipper::Coord_orth> > t_and_cas;
+   for (unsigned int i=0; i<ca_positions.size(); i++)
+      t_and_cas.push_back(std::make_pair(static_cast<double>(i), ca_positions[i]));
+   return fit_polynomial_path(t_and_cas, 1);
 }
 
 coot::m2t::simple_mesh_t

@@ -1434,9 +1434,9 @@ curved_helix_colour(unsigned int ih) {
    return glm::vec4(r+m, g+m, b+m, 1.0f);
 }
 
-// One rod per helix along its traced axis (see curved-helix-rod.hh). A helix with no
-// usable 4-CA window (e.g. collinear CAs) gets a straight rod along a line fitted
-// through its CAs, so that the hidden Ribbon helix doesn't leave a hole.
+// One rod per helix along its traced axis (see curved-helix-rod.hh). A helix with too
+// few usable 4-CA windows (e.g. collinear CAs) gets a straight rod along a line fitted
+// through its CAs (see helix_rod_path()), so the hidden Ribbon helix doesn't leave a hole.
 static coot::m2t::simple_mesh_t
 make_mesh_for_curved_helical_representation(const std::vector<helix_residues_info_t> &helices,
                                             float radius_for_helices,
@@ -1454,17 +1454,7 @@ make_mesh_for_curved_helical_representation(const std::vector<helix_residues_inf
                ca_pts.push_back(clipper::Coord_orth(ca_at->x, ca_at->y, ca_at->z));
          }
          if (ca_pts.size() > 3) {
-            std::vector<coot::m2t::helix_axis_point_t> axis_points = coot::m2t::helix_axis_points(ca_pts);
-            std::vector<std::pair<double, clipper::Coord_orth> > t_and_points;
-            for (const auto &ap : axis_points)
-               t_and_points.push_back(std::make_pair(ap.t, ap.pos));
-            coot::m2t::polynomial_path_t path = coot::m2t::fit_polynomial_path(t_and_points);
-            if (! path.is_set()) {
-               std::vector<std::pair<double, clipper::Coord_orth> > t_and_cas;
-               for (unsigned int i=0; i<ca_pts.size(); i++)
-                  t_and_cas.push_back(std::make_pair(static_cast<double>(i), ca_pts[i]));
-               path = coot::m2t::fit_polynomial_path(t_and_cas, 1);
-            }
+            coot::m2t::polynomial_path_t path = coot::m2t::helix_rod_path(ca_pts);
             double t_end = static_cast<double>(ca_pts.size() - 1);
             coot::m2t::simple_mesh_t rod =
                coot::m2t::make_polynomial_path_rod_mesh(path, 0.0, t_end, rings_per_residue,

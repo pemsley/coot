@@ -305,6 +305,84 @@ int test_rod_mesh_empty() {
    return pass(name);
 }
 
+// a deterministic 0.2 A displacement for CA i, in a direction that varies with i
+static clipper::Coord_orth noise_02(unsigned int i) {
+   double di = static_cast<double>(i);
+   clipper::Coord_orth d(cos(2.3 * di + 0.4), sin(1.7 * di + 1.1), cos(0.9 * di + 2.0));
+   return (0.2 / std::sqrt(d.lengthsq())) * d;
+}
+
+// review finding: outside the fitted t range, the path must continue straight along the end
+// tangent rather than follow the polynomial, which can shoot off when extrapolated far
+int test_fit_linear_extension() {
+
+   std::string name = "test_fit_linear_extension";
+   coot::m2t::polynomial_path_t path = fitted_path(arc_helix_cas(20, 50.0)); // data t 1 to 18
+   if (! path.is_set()) return fail(name, "path not set");
+   if (path.t_low != 1.0 || path.t_high != 18.0) return fail(name, "t range " + std::to_string(path.t_low) +
+                                                              " " + std::to_string(path.t_high));
+   for (double t : {-10.0, -1.0, 0.0, 19.0, 25.0, 40.0}) {
+      double t_end = (t < path.t_low) ? path.t_low : path.t_high;
+      clipper::Coord_orth p_want = path.position(t_end) + (t - t_end) * path.derivative(t_end);
+      clipper::Coord_orth dp = path.position(t) - p_want;
+      clipper::Coord_orth dd = path.derivative(t) - path.derivative(t_end);
+      if (! (std::sqrt(dp.lengthsq()) < 1e-9)) return fail(name, "position at t " + std::to_string(t) + " not on the end tangent");
+      if (! (std::sqrt(dd.lengthsq()) < 1e-9)) return fail(name, "derivative at t " + std::to_string(t) + " not the end derivative");
+   }
+   return pass(name);
+}
+
+// review finding: windows survive at only one end of a long helix (here CAs 6-19 are
+// squashed to a 0.5 A radius, so their windows fail the radius filter) - the rod must not
+// shoot off along a polynomial fitted to a few points at that end
+int test_helix_rod_path_partial_windows() {
+
+   std::string name = "test_helix_rod_path_partial_windows";
+   std::vector<clipper::Coord_orth> cas = ideal_helix_cas(20);
+   for (unsigned int i=0; i<cas.size(); i++) {
+      if (i < 6) {
+         cas[i] = cas[i] + noise_02(i);
+      } else {
+         double sf = 0.5 / 2.3;
+         cas[i] = clipper::Coord_orth(cas[i].x() * sf, cas[i].y() * sf, cas[i].z());
+      }
+   }
+   coot::m2t::polynomial_path_t path = coot::m2t::helix_rod_path(cas);
+   if (! path.is_set()) return fail(name, "path not set");
+   for (double t=0.0; t<=19.0; t+=0.25) {
+      clipper::Coord_orth p = path.position(t);
+      double d = distance_from_z_axis(p);
+      if (! (d < 1.5)) return fail(name, "t " + std::to_string(t) + " " + std::to_string(d) + " from the z axis");
+      if (! (std::fabs(p.z() - 1.5 * t) < 1.5)) return fail(name, "t " + std::to_string(t) + " z " + std::to_string(p.z()));
+   }
+   return pass(name);
+}
+
+// review finding: short helices (5 to 8 residues) with realistic 0.2 A CA noise - the rod,
+// including its ends, must stay close to the true axis rather than hook off
+int test_helix_rod_path_noisy_short() {
+
+   std::string name = "test_helix_rod_path_noisy_short";
+   for (unsigned int n=5; n<=8; n++) {
+      std::vector<clipper::Coord_orth> cas = ideal_helix_cas(n);
+      for (unsigned int i=0; i<n; i++)
+         cas[i] = cas[i] + noise_02(i + 7 * n);
+      coot::m2t::polynomial_path_t path = coot::m2t::helix_rod_path(cas);
+      if (! path.is_set()) return fail(name, std::to_string(n) + " CAs: path not set");
+      double d_max = 0.0;
+      for (double t=0.0; t<=static_cast<double>(n-1); t+=0.25) {
+         clipper::Coord_orth p = path.position(t);
+         clipper::Coord_orth axis_pt(0.0, 0.0, 1.5 * t);
+         double d = std::sqrt((p - axis_pt).lengthsq());
+         if (d > d_max) d_max = d;
+      }
+      std::cout << "INFO " << name << " " << n << " CAs: degree " << path.degree()
+                << " max distance from the true axis point " << d_max << std::endl;
+      if (! (d_max < 1.0)) return fail(name, std::to_string(n) + " CAs: " + std::to_string(d_max) + " from the true axis");
+   }
+   return pass(name);
+}
+
 // A CA-only model: chain A, ALA residues numbered from 1, every residue's SSE set to helix.
 // The residue at index no_atoms_index (if any) gets no atoms at all.
 static mmdb::Manager *
@@ -431,6 +509,9 @@ int main(int argc, char **argv) {
    run(test_curved_mesh_collinear_fallback);
    run(test_curved_mesh_missing_ca);
    run(test_curved_mesh_three_residues);
+   run(test_fit_linear_extension);
+   run(test_helix_rod_path_partial_windows);
+   run(test_helix_rod_path_noisy_short);
 
    std::cout << n_pass << "/" << n_tests << " passed" << std::endl;
    return (n_pass == n_tests) ? 0 : 1;

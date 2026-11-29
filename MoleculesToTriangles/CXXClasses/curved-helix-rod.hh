@@ -48,9 +48,11 @@ namespace coot {
          bool is_set() const;
          //! @return the degree of the polynomials
          unsigned int degree() const;
+         //! Outside [t_low, t_high] the path continues in a straight line along the end
+         //! tangent, rather than following the polynomial away from its data.
          //! @return the position on the path at t
          clipper::Coord_orth position(double t) const;
-         //! @return d(position)/dt at t (not normalised)
+         //! @return d(position)/dt at t (not normalised; constant outside [t_low, t_high])
          clipper::Coord_orth derivative(double t) const;
       };
 
@@ -64,6 +66,18 @@ namespace coot {
       polynomial_path_t
       fit_polynomial_path(const std::vector<std::pair<double, clipper::Coord_orth> > &t_and_points,
                           unsigned int max_degree = 3);
+
+      //! \brief the path for one helix's rod
+      //!
+      //! The traced axis (helix_axis_points() then fit_polynomial_path()) when its axis
+      //! points cover at least half of the helix's n-2 possible t values; otherwise a
+      //! straight line fitted through the CAs themselves, so that a helix whose axis is
+      //! poorly defined can't send the rod off.
+      //!
+      //! @param ca_positions the CA positions of one helix, in sequence order
+      //! @return the path, for t from 0 to n-1 (unset if there are fewer than 2 CAs)
+      polynomial_path_t
+      helix_rod_path(const std::vector<clipper::Coord_orth> &ca_positions);
 
       //! \brief a rod swept along a path, with flat end caps
       //!
