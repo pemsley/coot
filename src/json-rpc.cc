@@ -549,15 +549,33 @@ gint coot_socket_listener_idle_func(gpointer data) {
       return response_str;
    };
 
+   // An error response, so that the client is told that its request was not run.
+   // The codes are those of JSON-RPC 2.0: -32700 Parse error, -32600 Invalid Request,
+   // -32601 Method not found, -32602 Invalid params, -32603 Internal error.
+   //
+   auto make_error_response = [] (int id, int code, const std::string &message) {
+
+      json j_error;
+      j_error["code"] = code;
+      j_error["message"] = message;
+      json j_response;
+      j_response["jsonrpc"] = "2.0";
+      j_response["id"] = std::to_string(id);
+      j_response["error"] = j_error;
+      // this is called from catch blocks, so don't let a message that is not UTF-8 make dump() throw
+      return j_response.dump(-1, ' ', false, json::error_handler_t::replace);
+   };
+
    // run return result wrapped in json.
    //
    auto handle_string_as_json = [handle_list_tools, handle_list_tools_with_search_pattern,
                                  make_response_from_functions, handle_execute_python_result,
-                                 get_function_doc, make_response_from_function_docs] (const std::string &buf_str) {
+                                 get_function_doc, make_response_from_function_docs,
+                                 make_error_response] (const std::string &buf_str) {
 
       // std::cout << "handle this string: " << buf_str << ":" << std::endl;
 
-      std::string response_str; // can return blank if we don't get a method that we  know
+      std::string response_str; // an error response if the request can't be parsed or handled
 
       int id = -1; // unset/unfound
       if (! buf_str.empty()) {
@@ -641,6 +659,8 @@ gint coot_socket_listener_idle_func(gpointer data) {
                      std::cout << "DEBUG:: :::::: failed to find pattern in j_params" << std::endl;
                   }
                }
+               if (response_str.empty())
+                  response_str = make_error_response(id, -32602, "Invalid params: mcp.search needs a pattern");
             }
 
             if (req["method"] == "mcp.get_function_descriptions") {
@@ -668,17 +688,38 @@ gint coot_socket_listener_idle_func(gpointer data) {
                      response_str = j_response.dump();
                   }
                }
+               if (response_str.empty())
+                  response_str = make_error_response(id, -32602,
+                                                     "Invalid params: mcp.get_function_descriptions needs function_names");
             }
+
+            if (response_str.empty())
+               response_str = make_error_response(id, -32601, "Method not found: " + req["method"].dump());
          }
 
+         catch (const json::parse_error &e) {
+            std::cout << "WARNING:: coot_socket_listener_idle_func(): catch handle_string_as_json fail "
+                      << buf_str << std::endl;
+            response_str = make_error_response(id, -32700, "Parse error at byte " + std::to_string(e.byte) +
+                                               " of a " + std::to_string(buf_str.size()) + " byte request");
+         }
+         catch (const json::exception &e) {
+            std::cout << "WARNING:: coot_socket_listener_idle_func(): catch handle_string_as_json fail "
+                      << buf_str << std::endl;
+            response_str = make_error_response(id, -32600, std::string("Invalid Request: ") + e.what());
+         }
          catch (const std::exception &e) {
             std::cout << "WARNING:: coot_socket_listener_idle_func(): catch handle_string_as_json fail "
                       << buf_str << std::endl;
+            response_str = make_error_response(id, -32603, std::string("Internal error: ") + e.what());
          }
          catch (...) {
             std::cout << "WARNING:: coot_socket_listener_idle_func(): catch-all catch handle_string_as_json fail "
                       << buf_str << std::endl;
+            response_str = make_error_response(id, -32603, "Internal error");
          }
+      } else {
+         response_str = make_error_response(id, -32700, "Parse error: empty request");
       }
       return response_str;
 
