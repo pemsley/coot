@@ -833,6 +833,19 @@ coot::util::file_name_extension(const std::string &file_name) {
    return rstring;
 }
 
+bool
+coot::util::file_name_has_extension(const std::string &file_name,
+                                    const std::vector<std::string> &extensions) {
+
+   for (const auto &ext : extensions) {
+      // the name must be longer than the extension, so that ".pdb" alone does not count
+      if (file_name.length() > ext.length())
+         if (file_name.compare(file_name.length() - ext.length(), ext.length(), ext) == 0)
+            return true;
+   }
+   return false;
+}
+
 
 bool
 coot::util::extension_is_for_shelx_coords(const std::string &ext) {
