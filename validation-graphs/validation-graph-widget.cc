@@ -297,7 +297,10 @@ void coot_validation_graph_snapshot (GtkWidget *widget, GtkSnapshot *snapshot) {
     pango_layout_set_markup(pango_layout,title_markup.c_str(),-1);
     int layout_width, layout_height;
     pango_layout_get_pixel_size(pango_layout,&layout_width,&layout_height);
-    cairo_move_to(cairo_canvas,(w - layout_width) / 2.f,(TITLE_HEIGHT + layout_height) / 2.f);
+    // The title is at the left, in the title strip above the first chain label. If it were
+    // centred on the full width of the graph it would be out of view (until scrolled to)
+    // when the graph is wider than the scrolled window that it is in.
+    cairo_move_to(cairo_canvas, 0, std::max(0.f, (TITLE_HEIGHT - layout_height) / 2.f));
     pango_cairo_show_layout(cairo_canvas, pango_layout);
 
     if(self->_vi) {

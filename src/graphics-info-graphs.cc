@@ -687,6 +687,9 @@ get_validation_data(int imol, coot::validation_graph_type type) {
    if (type == coot::validation_graph_type::ncs)
       vi = get_validation_data_for_ncs_analysis(imol);
 
+   // the name is the title of the graph - say which molecule the graph is for
+   vi.name = "Model " + std::to_string(imol) + " " + vi.name;
+
    return vi;
 
 }
