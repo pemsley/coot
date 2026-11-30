@@ -175,6 +175,7 @@ double compute_amplitude(coot::graph_data_type type, const std::vector<coot::res
             return 300.f;
         }
         case ty::Probability:
+        case ty::RamaProbability:
         case ty::LogProbability: {
             return 1.f;
         }
@@ -217,6 +218,14 @@ double map_value_to_bar_proportion(double residue_value, double amplitude, coot:
            double p_pct = std::max(residue_value, 1.0);
            return (2.0 - std::log10(p_pct)) / 2.0;
         }
+        case ty::RamaProbability: {
+           // residue_value is a clipper Ramachandran probability density (not a
+           // percentage). Invert and log-scale over 4 decades so that outliers
+           // give large bars and residues in the core regions give small ones.
+           // p=20 -> 0, p=0.02 (favoured threshold) -> 0.75, p<=0.002 (outlier) -> 1.
+           double p = std::max(residue_value, 0.002);
+           return (std::log10(20.0) - std::log10(p)) / 4.0;
+        }
         default: {
            if (base_proportion > 1.0) base_proportion = 1.0;
            return base_proportion;
@@ -235,6 +244,10 @@ double map_bar_proportion_to_value(double bar_height_ratio, double amplitude, co
         case ty::Probability: {
             // Inverse of (2 - log10(p_pct)) / 2 above. Returns percentage.
             return std::pow(10.0, 2.0 - 2.0 * bar_height_ratio);
+        }
+        case ty::RamaProbability: {
+            // Inverse of (log10(20) - log10(p)) / 4 above.
+            return 20.0 * std::pow(10.0, -4.0 * bar_height_ratio);
         }
         default: {
             return bar_height_ratio * amplitude + floor;
@@ -440,6 +453,16 @@ void coot_validation_graph_snapshot (GtkWidget *widget, GtkSnapshot *snapshot) {
                       // p >= 10% -> green, p <= 1% -> red, log-linear between.
                       double p_pct = std::max(std::min(residue.function_value, 10.0), 1.0);
                       double colour_prop = 1.0 - std::log10(p_pct); // 1.0 at p=1%, 0.0 at p=10%
+                      green_to_red(colour_prop);
+                      break;
+                   }
+                   case coot::graph_data_type::RamaProbability:
+                   {
+                      // Colour from the Ramachandran probability directly, decoupled from bar height:
+                      // p >= 0.05 -> green, p <= 0.002 (outlier) -> red, log-linear between
+                      // (so colour_prop is 1.0 at p=0.002 and 0.0 at p=0.05).
+                      double p = std::max(std::min(residue.function_value, 0.05), 0.002);
+                      double colour_prop = 1.0 - std::log10(p / 0.002) / std::log10(0.05 / 0.002);
                       green_to_red(colour_prop);
                       break;
                    }

@@ -38,15 +38,18 @@ namespace coot {
       Distortion, 
       /// Just normal auto scale
       Energy, 
-      /// Values from 0.0 - 1.0
-      Probability, 
+      /// A percentage: values from 0 - 100 (e.g. rotamer probability)
+      Probability,
       /// Between 1.0 and -0.2 (let's say)
       /// Hanging down
       Correlation, 
       /// Values from 0.0 - 1.0, (negative) log scale
       LogProbability,
       /// score is like probablity, but no cap
-      Score
+      Score,
+      /// clipper Ramachandran probability - a probability density, not a percentage
+      /// (favoured is above 0.02, outliers are below 0.002, the maximum is about 4.5)
+      RamaProbability
    };
    
    bool should_hang_down(graph_data_type type);

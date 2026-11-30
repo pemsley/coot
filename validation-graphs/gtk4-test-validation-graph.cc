@@ -546,7 +546,7 @@ int main(int argc, char **argv) {
       // for the sake of testing
       vid.type = coot::graph_data_type::Energy;
       vir.type = coot::graph_data_type::Energy;
-      vit.type = coot::graph_data_type::Probability;
+      vit.type = coot::graph_data_type::RamaProbability;
       // vit.type = coot::graph_data_type::LogProbability;
 
       gs->push_graph(std::move(vid));

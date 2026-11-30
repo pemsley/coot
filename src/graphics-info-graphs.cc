@@ -380,7 +380,7 @@ get_validation_data_for_ramachandran_analysis(int imol) {
 
    coot::validation_information_t vi;
    vi.name = "Ramachandran analysis";
-   vi.type = coot::graph_data_type::Probability;
+   vi.type = coot::graph_data_type::RamaProbability;
 
    graphics_info_t g;
    if (! g.is_valid_model_molecule(imol)) return vi;
