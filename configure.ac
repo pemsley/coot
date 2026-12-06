@@ -778,6 +778,7 @@ src/Makefile
 src/coot
 src/coot-relocatable-binaries
 ui/Makefile
+mcp/Makefile
 ])
 AC_OUTPUT
 
