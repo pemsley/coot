@@ -1,8 +1,23 @@
 --- Items---
 
-o links display for CHO from mmcif? Via Gemmi presumably.
+o when acedrg is not in path, click on "Acedrg via CCD" menu item.
+  Fix the user experience.
 
-o Make bendy helices - 2nd order or third order?
+o ligand in 4gqr
+
+o import AcedrgOut.cif for LUC and try to load it in Layla
+
+o provide a mask for the fsc
+
+o difference map for cryo-EM
+
+o hold ctrl for multi distance between atoms
+
+o review of status of links/stuct-con using mmdb and gemmi.
+
+o look at the Kevin Jude bug
+
+o links display for CHO from mmcif? Via Gemmi presumably.
 
 o look at chi-5 in tutorial model and data in molprobity next
 
@@ -27,6 +42,9 @@ o drag residue selection box over PAE plot
 
 o When merging molecules, Try to keep the same chain id for the
   incoming chain.
+
+o Make bendy helices - 2nd order or third order?
+* Done.
 
 o bind Printscr to screenshot
 * Done.
