@@ -526,7 +526,7 @@ void handle_column_label_make_fourier_v2(GtkWidget *column_label_window) {
 
    /* --------- Resolution limits --------- */
 
-   if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(reso_limit_checkbutton))) {
+   if (gtk_check_button_get_active(GTK_CHECK_BUTTON(reso_limit_checkbutton))) {
 
       //GtkEntry  *low_entry = GTK_ENTRY(lookup_widget(GTK_WIDGET(column_label_window), "column_labels_reso_low_entry"));
       // GtkEntry *high_entry = GTK_ENTRY(lookup_widget(GTK_WIDGET(column_label_window), "column_labels_reso_high_entry"));

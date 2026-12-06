@@ -3424,11 +3424,11 @@ on_column_label_expert_mode_button_clicked
 extern "C" G_MODULE_EXPORT
 void
 on_column_labels_use_resolution_limits_checkbutton_toggled
-                                        (GtkToggleButton *togglebutton,
+                                        (GtkCheckButton *checkbutton,
                                         gpointer         user_data)
 {
   GtkWidget *frame = widget_from_builder("resolution_limits_hbox");
-  if (gtk_toggle_button_get_active(togglebutton))
+  if (gtk_check_button_get_active(checkbutton))
      gtk_widget_set_sensitive(frame, TRUE);
   else
      gtk_widget_set_sensitive(frame, FALSE);
