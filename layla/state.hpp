@@ -70,6 +70,8 @@ class LaylaState {
 
     /// Store of monomer library information
     std::unique_ptr<protein_geometry> monomer_library_info_store;
+    /// The dictionary store of the host program (when Layla is embedded). Not owned by us.
+    const protein_geometry* host_monomer_library_info_store;
     std::unique_ptr<InchiKeyDatabase> inchi_key_database;
 
     /// Adds the molecule to the canvas.
@@ -91,6 +93,10 @@ class LaylaState {
 
     ///Useful for signal handlers
     CootLigandEditorCanvas* get_canvas() const noexcept;
+
+    /// Lets "Import Molecule" find the dictionaries that the host program has
+    /// (e.g. those that the user imported from a cif file). Only read, never modified.
+    void set_host_monomer_library_info_store(const protein_geometry* geom_p) noexcept;
 
     /// Uses the `inchi_key_database` to look up th given inchi key
     std::optional<InchiKeyLookupResult> lookup_inchi_key(const std::string& inchi_key) const noexcept;

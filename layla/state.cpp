@@ -67,6 +67,7 @@ LaylaState::LaylaState(CootLigandEditorCanvas* canvas_widget, GtkWindow* win, Gt
     this->main_window = win;
     this->status_label = status_label;
     this->monomer_library_info_store = std::make_unique<protein_geometry>();
+    this->host_monomer_library_info_store = nullptr;
     this->unsaved_changes = false;
     this->notifier = coot_layla_notifier_new();
     g_signal_connect(canvas_widget, "molecule-deleted", G_CALLBACK(+[](CootLigandEditorCanvas* self, unsigned int deleted_mol_idx, gpointer user_data){
@@ -191,6 +192,10 @@ CootLigandEditorCanvas* LaylaState::get_canvas() const noexcept {
 
 CootLaylaNotifier* LaylaState::get_notifier() const noexcept {
     return g_object_ref(this->notifier);
+}
+
+void LaylaState::set_host_monomer_library_info_store(const protein_geometry* geom_p) noexcept {
+    this->host_monomer_library_info_store = geom_p;
 }
 
 void LaylaState::update_status(const char* new_status) noexcept {
@@ -334,25 +339,48 @@ void LaylaState::file_import_molecule() {
             int imol_enc = coot::protein_geometry::IMOL_ENC_ANY;
             LaylaState* self = static_cast<LaylaState*>(g_object_get_data(G_OBJECT(dialog),
                                                                                         "ligand_builder_instance"));
-            // what is 42???
-            self->monomer_library_info_store->try_dynamic_add(monomer_type, 42);
-            std::pair<bool, dictionary_residue_restraints_t> p =
-                self->monomer_library_info_store->get_monomer_restraints(monomer_type, imol_enc);
+            std::pair<bool, dictionary_residue_restraints_t> p(false, dictionary_residue_restraints_t());
+            // The dictionaries that the host program has (e.g. those imported from a cif file) come first.
+            if (self->host_monomer_library_info_store) {
+                p = self->host_monomer_library_info_store->get_monomer_restraints(monomer_type, imol_enc);
+            }
+            if (!p.first) {
+                // what is 42???
+                self->monomer_library_info_store->try_dynamic_add(monomer_type, 42);
+                p = self->monomer_library_info_store->get_monomer_restraints(monomer_type, imol_enc);
+            }
             if (p.first) {
                 bool should_remove_hydrogens = gtk_check_button_get_active(dialog_widgets->remove_hydrogens_checkbutton);
                 // todo: it'd be best to rewrite this function.
                 // It's a mess.
-                auto mol = std::make_unique<RDKit::RWMol>(coot::rdkit_mol(p.second));
-                if (should_remove_hydrogens) {
-                    remove_non_polar_hydrogens(*mol);
+                try {
+                    auto mol = std::make_unique<RDKit::RWMol>(coot::rdkit_mol(p.second));
+                    if (should_remove_hydrogens) {
+                        remove_non_polar_hydrogens(*mol);
+                    }
+                    RDKit::MolOps::sanitizeMol(*mol);
+                    int new_mol_id = self->append_molecule(mol.release());
+                    if(new_mol_id >= 0) {
+                        self->current_filesave_molecule = static_cast<unsigned int>(new_mol_id);
+                    }
+                    gtk_window_destroy(GTK_WINDOW(dialog));
+                    g_slice_free(ImportDialogWidgets, user_data);
+                } catch (const std::exception& e) {
+                    g_warning("Monomer Import error for \"%s\": %s", monomer_type.c_str(), e.what());
+                    auto* message = gtk_message_dialog_new(
+                        GTK_WINDOW(dialog),
+                        GTK_DIALOG_DESTROY_WITH_PARENT,
+                        GTK_MESSAGE_ERROR,
+                        GTK_BUTTONS_CLOSE,
+                        "Error: Molecule could not be constructed from monomer \"%s\".\n%s",
+                        monomer_type.c_str(),
+                        e.what()
+                    );
+                    g_signal_connect(message,"response",G_CALLBACK(+[](GtkDialog* message_dialog, gint response_id, gpointer user_data){
+                        gtk_window_close(GTK_WINDOW(message_dialog));
+                    }),nullptr);
+                    gtk_widget_show(message);
                 }
-                RDKit::MolOps::sanitizeMol(*mol);
-                int new_mol_id = self->append_molecule(mol.release());
-                if(new_mol_id >= 0) {
-                    self->current_filesave_molecule = static_cast<unsigned int>(new_mol_id);
-                }
-                gtk_window_destroy(GTK_WINDOW(dialog));
-                g_slice_free(ImportDialogWidgets, user_data);
             } else {
                 g_warning("Failed to find monomer \"%s\"", monomer_type.c_str());
                 auto* message = gtk_message_dialog_new(
