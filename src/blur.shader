@@ -163,13 +163,15 @@ vec3 sampling_blur(int n_pixels_max) {
 }
 
 vec3 make_outline() {
+
    float depth_centre = texture(screenDepth, TexCoords).x;
    vec3 orig_colour = texture(screenTexture, TexCoords).rgb; // don't blur
    vec3 result = orig_colour; // update this as needed.
    vec2 tex_scale = 1.0/textureSize(screenTexture, 0);
    int n_deep_neighbs = 0;
-   for (int ix= -1; ix<=1; ix++) {
-      for (int iy= -1; iy<=1; iy++) {
+   int bx = 1;
+   for (int ix= -bx; ix<=bx; ix++) {
+      for (int iy= -bx; iy<=bx; iy++) {
          vec2 offset_coords = TexCoords + vec2(tex_scale.x * ix, tex_scale.y * iy);
          float depth_ij = texture(screenDepth, offset_coords).x;
          if ((depth_ij - depth_centre) > 0.1 * (1.0 - 0.1 * depth_centre)) {

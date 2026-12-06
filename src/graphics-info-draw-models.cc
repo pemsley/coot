@@ -27,6 +27,40 @@
 #include "graphics-info.h"
 #include "stereo-eye.hh"
 
+// Models (with a capital M) are drawn at the screen centre, not at their position in molecular space.
+
+// The rotation and translation of this Model about the screen centre.
+static std::pair<glm::mat4, glm::mat4>
+get_Model_rotation_and_translation(const Model &model, unsigned int model_index) {
+
+   glm::mat4 mr(1.0f);
+   glm::mat4 mt(1.0f);
+   if (model.do_animation) {
+      float time_ms = model.duration();
+      float time_s = time_ms * 0.001f;
+      float sf = 0.3f;
+      float fidx = static_cast<float>(model_index);
+      float x = -5.0 * sinf(2.0f * fidx + sf * time_s);
+      float y =  5.0 * cosf(2.0f * fidx + sf * time_s);
+      glm::vec3 t(x,y,0.0f);
+      mr = glm::translate(mr, t);
+      float theta = sf * time_s + 2.0f * fidx + 0.05; // head toward to inside of the circle a small bit
+      glm::vec3 up(0.0f, 0.0f, 1.0f);
+      mr = glm::rotate(mr, theta, up);
+   }
+   return std::make_pair(mr, mt);
+}
+
+// The passes of the fancy render path use molecular space matrices (c.f. the mvp in draw_models()).
+// This is the matrix that puts this Model at the screen centre when it is drawn with those.
+static glm::mat4
+get_Model_matrix_in_molecular_space(const Model &model, unsigned int model_index) {
+
+   std::pair<glm::mat4, glm::mat4> p = get_Model_rotation_and_translation(model, model_index);
+   glm::mat4 to_rotation_centre = glm::translate(glm::mat4(1.0f), graphics_info_t::get_rotation_centre());
+   return to_rotation_centre * p.first * p.second;
+}
+
 void
 graphics_info_t::draw_models_for_ssao() {
 
@@ -46,7 +80,8 @@ graphics_info_t::draw_models_for_ssao() {
 
    for (unsigned int ii=0; ii<models.size(); ii++) {
       auto &model = models[ii];
-      model.draw_for_ssao(shader_for_tmeshes_p, shader_for_meshes_p, model_mat, view_mat, projection_mat);
+      glm::mat4 model_mat_for_Model = model_mat * get_Model_matrix_in_molecular_space(model, ii);
+      model.draw_for_ssao(shader_for_tmeshes_p, shader_for_meshes_p, model_mat_for_Model, view_mat, projection_mat);
    }
 }
 
@@ -123,26 +158,7 @@ graphics_info_t::draw_models(stereo_eye_t eye,
 
    // std::cout << "------ draw_models() with draw_shadows " << draw_shadows << std::endl;
 
-   auto get_Model_rotation_and_translation = [] (const Model &model, unsigned int model_index) {
-      glm::mat4 mr(1.0f);
-      glm::mat4 mt(1.0f);
-      if (model.do_animation) {
-         float time_ms = model.duration();
-         float time_s = time_ms * 0.001f;
-         float sf = 0.3f;
-         float fidx = static_cast<float>(model_index);
-         float x = -5.0 * sinf(2.0f * fidx + sf * time_s);
-         float y =  5.0 * cosf(2.0f * fidx + sf * time_s);
-         glm::vec3 t(x,y,0.0f);
-         mr = glm::translate(mr, t);
-         float theta = sf * time_s + 2.0f * fidx + 0.05; // head toward to inside of the circle a small bit
-         glm::vec3 up(0.0f, 0.0f, 1.0f);
-         mr = glm::rotate(mr, theta, up);
-      }
-      return std::make_pair(mr, mt);
-   };
-
-   auto get_mvp = [get_Model_rotation_and_translation] (const Model &model, unsigned int model_index, int w, int h) {
+   auto get_mvp = [] (const Model &model, unsigned int model_index, int w, int h) {
       bool do_orthographic_projection = ! perspective_projection_flag; // weird
       glm::mat4 view_matrix = get_view_matrix();
 
@@ -226,10 +242,15 @@ graphics_info_t::draw_models_with_shadows(stereo_eye_t eye,
       glm::mat4 light_view_mvp = get_light_space_mvp(light_index);
       float opacity = 1.0;
 
+      // the Model is drawn at the screen centre, so, in the coordinates of the Model, the rotation centre
+      // (used for the eye position) is at the origin
+      glm::mat4 Model_matrix = get_Model_matrix_in_molecular_space(model, ii);
+      glm::vec3 rc_for_Model(0.0f, 0.0f, 0.0f);
+
       model.draw_with_shadows(shader_for_tmeshes_with_shadows_p,
 			      shader_for_meshes_with_shadows_p,
-			      mvp, model_rotation, lights, eye_position, get_rotation_centre(), opacity,
-			      bg_col_v4, do_depth_fog, light_view_mvp,
+                              mvp * Model_matrix, model_rotation, lights, eye_position, rc_for_Model, opacity,
+                              bg_col_v4, do_depth_fog, light_view_mvp * Model_matrix,
                               shadow_depthMap_texture, shadow_strength, shadow_softness,
 			      show_just_shadows);
    }
@@ -260,6 +281,7 @@ graphics_info_t::draw_Models_for_shadow_map(unsigned int light_index) {
 
       for (unsigned int ii=0; ii<models.size(); ii++) {
          auto &m = models[ii];
+         glm::mat4 mvp_for_Model = mvp_orthogonal * get_Model_matrix_in_molecular_space(m, ii);
          shader_for_texture_meshes_shadow_map.Use(); // needed?
 
 
@@ -269,7 +291,7 @@ graphics_info_t::draw_Models_for_shadow_map(unsigned int light_index) {
             std::map<unsigned int, lights_info_t> dummy_lights;
             glm::vec3 dummy_eye_position;
             m.draw_tmesh(j, &shader_for_texture_meshes_shadow_map,
-			 mvp_orthogonal, model_rotation, dummy_lights, dummy_eye_position,
+                         mvp_for_Model, model_rotation, dummy_lights, dummy_eye_position,
 			 bg_col_v4, false);
          }
 
@@ -277,7 +299,7 @@ graphics_info_t::draw_Models_for_shadow_map(unsigned int light_index) {
             std::map<unsigned int, lights_info_t> dummy_lights;
             glm::vec3 dummy_eye_position;
             float opacity = 1.0f;
-            m.draw_mesh(j, &shader_for_meshes_shadow_map, eye, mvp_orthogonal, model_rotation,
+            m.draw_mesh(j, &shader_for_meshes_shadow_map, eye, mvp_for_Model, model_rotation,
 			dummy_lights, dummy_eye_position, rc, opacity, bg_col_v4, false, false);
 	 }
       }

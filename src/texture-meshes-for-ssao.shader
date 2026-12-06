@@ -32,8 +32,6 @@
 
 // make it work like 9.ssao_geometry.shader
 
-// the normal calculation is probably wrong
-
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 normal;
 layout(location = 2) in vec3 tangent;
@@ -53,10 +51,8 @@ void main() {
    mat4 mvp = projection * view * model;
    gl_Position = mvp * vec4(position, 1.0);
 
-   mat3 normal_matrix = mat3(view);
-   mat3 transpose_normal_matrix = transpose(normal_matrix);
-
-   normal_transfer = normal * transpose_normal_matrix;
+   mat3 normal_matrix = transpose(inverse(mat3(view * model)));
+   normal_transfer = normal_matrix * normal;
    vec4 frag_pos_transfer_v4 = view * model * vec4(position, 1.0);
    frag_pos_transfer = frag_pos_transfer_v4.xyz;
 

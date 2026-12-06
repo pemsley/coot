@@ -181,8 +181,7 @@ void main() {
    vec4 sampled          = texture(base_texture, texCoord_transfer);
    vec4 sampled_specular = texture(specular_map, texCoord_transfer);
 
-   // if (show_shadows) { // show *just* shadows
-   if (true) { // show *just* shadows
+   if (show_shadows) { // show *just* shadows
 
       mat4 ivr = transpose(view_rotation);
       vec3 light_dir = (vec4(light_sources[0].direction_in_molecule_coordinates_space, 1.0) * ivr).xyz;
