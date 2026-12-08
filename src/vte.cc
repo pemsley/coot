@@ -2184,15 +2184,20 @@ void setup_claude_vte_terminal() {
       return;
    }
 
-   // Create a notebook to hold both terminals
+   // Create a notebook to hold both terminals.  The switch-page handler is
+   // connected at the end of this function, not here - see the comment there.
    GtkWidget *notebook = gtk_notebook_new();
    gtk_notebook_set_tab_pos(GTK_NOTEBOOK(notebook), GTK_POS_BOTTOM);
-   g_signal_connect(notebook, "switch-page",
-                    G_CALLBACK(on_vte_notebook_switch_page), nullptr);
 
    // Reparent the Python scrolled window into the notebook
    g_object_ref(python_scrolled);
    gtk_paned_set_end_child(GTK_PANED(vte_paned_widget), nullptr);
+
+   // Make it visible before it is appended: a GtkNotebook will not leave a page
+   // with a hidden child as the current page, so appending the AI page next
+   // would make that one current instead.  (It was created hidden by
+   // setup_python_vte_terminal(); the notebook gates visibility from here on.)
+   gtk_widget_set_visible(python_scrolled, TRUE);
 
    GtkWidget *py_label = gtk_label_new("Python");
    gtk_notebook_append_page(GTK_NOTEBOOK(notebook), python_scrolled, py_label);
@@ -2239,12 +2244,18 @@ void setup_claude_vte_terminal() {
    gtk_paned_set_shrink_end_child(GTK_PANED(vte_paned_widget), FALSE);
 
    // The notebook now gates the visibility of both terminals, so the individual
-   // page contents must be visible (the Python scrolled window was created hidden
-   // by setup_python_vte_terminal()).
-   gtk_widget_set_visible(python_scrolled, TRUE);
+   // page contents must be visible.
    gtk_widget_set_visible(claude_vte_scrolled_widget, TRUE);
    // Start with the whole terminal area hidden.
    gtk_widget_set_visible(notebook, FALSE);
+
+   // Connect this only now that the pages are in place.  The handler is for the
+   // user clicking a tab; during construction it would start the processes of
+   // pages that nobody has asked for - and for the AI page that means running
+   // claude and opening the JSON-RPC listener port.  The functions that show a
+   // terminal call their own spawn function anyway, and those are idempotent.
+   g_signal_connect(notebook, "switch-page",
+                    G_CALLBACK(on_vte_notebook_switch_page), nullptr);
 
    // Store the notebook so toggle functions can find it
    g_object_set_data(G_OBJECT(vte_paned_widget), "vte_notebook", notebook);
