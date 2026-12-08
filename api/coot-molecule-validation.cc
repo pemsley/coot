@@ -304,6 +304,79 @@ coot::molecule_t::geometric_distortions_for_selection_from_mol(const std::string
 }
 
 
+// The two functions above pull the ligand out into a molecule of its own before making
+// the restraints, so every non-bonded contact they find is ligand-internal.  This one
+// leaves the ligand where it is and makes the restraints against the whole molecule, the
+// way refinement does (c.f. molecule_t::minimize()): the ligand is the only moving
+// residue and restraints_container_t finds the neighbouring residues itself, so the
+// ligand's contacts with the protein are included.
+//
+coot::geometry_distortion_info_pod_container_t
+coot::molecule_t::geometric_distortions_for_ligand_in_environment(const std::string &ligand_cid,
+                                                                  coot::protein_geometry &geom,
+                                                                  ctpl::thread_pool &static_thread_pool) {
+
+   coot::geometry_distortion_info_pod_container_t dc;
+
+   mmdb::Residue *residue_p = cid_to_residue(ligand_cid);
+   if (! residue_p) return dc;
+
+   coot::residue_spec_t ligand_spec(residue_p);
+
+   std::vector<std::pair<bool, mmdb::Residue *> > local_residues;
+   local_residues.push_back(std::make_pair(false, residue_p)); // false: the ligand moves
+
+   std::vector<mmdb::Link> links;
+   std::vector<coot::atom_spec_t> fixed_atom_specs;
+   clipper::Xmap<float> dummy_xmap;
+
+   coot::restraints_container_t restraints(local_residues, links, geom, atom_sel.mol,
+                                           fixed_atom_specs, &dummy_xmap);
+   restraints.set_quiet_reporting();
+
+   unsigned int n_threads = coot::get_max_number_of_threads();
+   if (n_threads > 0)
+      restraints.thread_pool(&static_thread_pool, n_threads);
+
+   coot::restraint_usage_Flags flags = coot::BONDS_ANGLES_TORSIONS_PLANES_NON_BONDED_AND_CHIRALS;
+   coot::pseudo_restraint_bond_type pseudos = coot::NO_PSEUDO_BONDS;
+   bool do_residue_internal_torsions = true;
+   bool do_trans_peptide_restraints = false;
+
+   int n_restraints = restraints.make_restraints(imol_no, geom, flags,
+                                                 do_residue_internal_torsions,
+                                                 do_trans_peptide_restraints,
+                                                 0.0, 0, false, false, false,
+                                                 pseudos);
+   if (n_restraints <= 0)
+      return dc;
+
+   coot::geometry_distortion_info_pod_container_t all = restraints.geometric_distortions_pod();
+
+   // Keep the restraints that touch the ligand.  The neighbouring residues bring their own
+   // bonds, angles and contacts with each other, and those are not what was asked for.
+   //
+   for (unsigned int i=0; i<all.geometry_distortion.size(); i++) {
+      const coot::geometry_distortion_info_pod_t &gdi = all.geometry_distortion[i];
+      bool touches_ligand = false;
+      for (unsigned int j=0; j<gdi.atom_specs.size(); j++) {
+         if (coot::residue_spec_t(gdi.atom_specs[j]) == ligand_spec) {
+            touches_ligand = true;
+            break;
+         }
+      }
+      if (touches_ligand)
+         dc.geometry_distortion.push_back(gdi);
+   }
+
+   dc.chain_id = ligand_spec.chain_id;
+   dc.n_atoms = residue_p->GetNumberOfAtoms();
+   dc.set_min_max(ligand_spec.res_no, ligand_spec.res_no);
+
+   return dc;
+}
+
+
 std::vector<coot::geometry_distortion_info_pod_container_t>
 coot::molecule_t::geometric_distortions_from_mol(const atom_selection_container_t &asc, bool with_nbcs,
                                                  coot::protein_geometry &geom,
@@ -491,8 +564,6 @@ coot::molecule_t::simple_geometric_distortions_from_mol(const std::string &ligan
    // This is a copy of the above function. I am not sure that the above function should be used
    // because the std::vector<coot::geometry_distortion_info_container_t>
    // contains pointers that have gone out of scope when the function ends
-
-   std::cout << "---------------------------------- geometric_distortions_from_mol() --- start " << std::endl;
 
    int status = 0;
    double distortion = 0.0;

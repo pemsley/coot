@@ -977,6 +977,11 @@ coot::restraints_container_t::make_non_bonded_contact_restraints_using_threads_n
 
    bool console_output_for_restraints_generation_timings = false;
 
+   // the bond restraints have typed the Hydrogens of the residues that have them - the
+   // residues that are here only for their contacts need doing too, or the hydrogen bonds
+   // that they donate are scored as clashes
+   fill_H_atom_parent_energy_type_atom_map(imol, geom);
+
    auto tp_0 = std::chrono::high_resolution_clock::now();
    std::vector<std::string> energy_type_for_atom(n_atoms);
    std::vector<bool> H_atom_parent_atom_is_donor_vec(n_atoms, false);
@@ -1167,6 +1172,11 @@ coot::restraints_container_t::make_non_bonded_contact_restraints_ng(int imol,
    // maybe this could be a class variable? How long does it take
    // to fill it? ~1ms for rnase.
    //
+   // the bond restraints have typed the Hydrogens of the residues that have them - the
+   // residues that are here only for their contacts need doing too, or the hydrogen bonds
+   // that they donate are scored as clashes
+   fill_H_atom_parent_energy_type_atom_map(imol, geom);
+
    auto tp_0 = std::chrono::high_resolution_clock::now();
    std::vector<std::string> energy_type_for_atom(n_atoms);
    std::vector<bool> H_atom_parent_atom_is_donor_vec(n_atoms, false);

@@ -3399,7 +3399,13 @@ public:
    // Function is not const because it might change the protein_geometry geom.
    coot::simple_mesh_t get_mesh_for_ligand_validation_vs_dictionary(int imol, const std::string &ligand_cid);
 
-   //! Ligand validation
+   //! Ligand validation against its dictionary
+   //!
+   //! This is the ligand's *internal* geometry: the ligand is extracted into a molecule
+   //! of its own before the restraints are made, so the non-bonded contacts here are
+   //! ligand-internal and the surrounding protein plays no part.  It cannot therefore be
+   //! used to judge a pose - for that use get_ligand_validation_vs_environment(),
+   //! get_overlaps_for_ligand() or get_atom_overlap_score().
    //!
    //! @param imol is the model molecule index
    //! @param ligand_cid is the ligand selection CID e.g "//A/15" (ligand 15 of chain A)
@@ -3408,6 +3414,21 @@ public:
    //! @return a vector/list of interesting geometry - one for each chain involved
    std::vector<coot::geometry_distortion_info_pod_container_t>
    get_ligand_validation_vs_dictionary(int imol, const std::string &ligand_cid, bool include_non_bonded_contacts);
+
+   //! Ligand validation in the context of its surroundings
+   //!
+   //! Unlike get_ligand_validation_vs_dictionary(), the restraints are made against the
+   //! whole molecule, as they are in refinement: the ligand is the only moving residue,
+   //! so its non-bonded contacts with the surrounding residues are included along with
+   //! its own bonds, angles, torsions, planes and chirals.  Only restraints that involve
+   //! at least one ligand atom are returned.
+   //!
+   //! @param imol is the model molecule index
+   //! @param ligand_cid is the ligand selection CID e.g "//A/15" (ligand 15 of chain A)
+   //!
+   //! @return the distortions for the ligand - an empty container on failure
+   coot::geometry_distortion_info_pod_container_t
+   get_ligand_validation_vs_environment(int imol, const std::string &ligand_cid);
 
    //! General fragment distortion analysis
    //!
@@ -3421,7 +3442,13 @@ public:
 
    //! Get ligand distortion
    //!
-   //! a more simple interface to the above
+   //! a more simple interface to the above - a single number rather than the restraints
+   //!
+   //! Like get_ligand_validation_vs_dictionary() this is the ligand's internal geometry
+   //! only - the surrounding protein plays no part, so this is not a pose score.  Note
+   //! also that it asks for no torsion restraints, so it is not the sum of the
+   //! distortions that get_ligand_validation_vs_dictionary() returns: it is that sum
+   //! less the torsion contribution.
    //!
    //! @param imol is the model molecule index
    //! @param selection_cid is the selection CID e.g "//A/15-23"

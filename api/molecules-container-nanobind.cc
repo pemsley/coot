@@ -783,6 +783,10 @@ NB_MODULE(coot_headless_api, m) {
          &molecules_container_t::get_ligand_validation_vs_dictionary,
          nb::arg("imol"), nb::arg("ligand_cid"), nb::arg("include_non_bonded_contacts"),
          get_docstring_from_xml("get_ligand_validation_vs_dictionary").c_str())
+    .def("get_ligand_validation_vs_environment",
+         &molecules_container_t::get_ligand_validation_vs_environment,
+         nb::arg("imol"), nb::arg("ligand_cid"),
+         get_docstring_from_xml("get_ligand_validation_vs_environment").c_str())
     .def("get_ligand_distortion",
          &molecules_container_t::get_ligand_distortion,
          nb::arg("imol"), nb::arg("ligand_cid"), nb::arg("include_non_bonded_contacts"),
@@ -1672,6 +1676,7 @@ NB_MODULE(coot_headless_api, m) {
     })
     ;
     nb::enum_<coot::restraint_type_t>(m, "restraint_type")
+       .value("Unset", coot::restraint_type_t::NO_RESTRAINT)
        .value("Bond", coot::restraint_type_t::BOND_RESTRAINT)
        .value("Angle", coot::restraint_type_t::ANGLE_RESTRAINT)
        .value("Torsion", coot::restraint_type_t::TORSION_RESTRAINT)
@@ -1706,6 +1711,8 @@ NB_MODULE(coot_headless_api, m) {
        .def("print",                  &coot::geometry_distortion_info_pod_container_t::print)
        .def("size",                   &coot::geometry_distortion_info_pod_container_t::size)
        .def("get_geometry_distortion_info", &coot::geometry_distortion_info_pod_container_t::get_geometry_distortion_info)
+       .def("get_distortion",         &coot::geometry_distortion_info_pod_container_t::get_distortion)
+       .def_ro("n_atoms",             &coot::geometry_distortion_info_pod_container_t::n_atoms)
        .def_ro("min_resno",           &coot::geometry_distortion_info_pod_container_t::min_resno)
        .def_ro("max_resno",           &coot::geometry_distortion_info_pod_container_t::max_resno)
     ;

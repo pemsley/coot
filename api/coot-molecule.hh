@@ -992,6 +992,20 @@ namespace coot {
                                             coot::protein_geometry &geom,
                                             ctpl::thread_pool &static_thread_pool);
 
+      //! the distortions of the ligand in the context of its surroundings.
+      //!
+      //! The functions above extract the ligand into a molecule of its own before making
+      //! the restraints, so that their non-bonded contacts are all ligand-internal.  This
+      //! one does what refinement does: the ligand is the only moving residue, but the
+      //! restraints are made against the whole molecule, so the ligand's contacts with the
+      //! protein are included.  Only the restraints that involve at least one ligand atom
+      //! are returned.
+      //!
+      coot::geometry_distortion_info_pod_container_t
+      geometric_distortions_for_ligand_in_environment(const std::string &ligand_cid,
+                                                      coot::protein_geometry &geom,
+                                                      ctpl::thread_pool &static_thread_pool);
+
       coot::instanced_mesh_t get_extra_restraints_mesh(int mode) const;
 
       //! @return a list of residues specs that have atoms within dist of the atoms of the specified residue

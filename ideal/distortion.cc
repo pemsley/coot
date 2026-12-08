@@ -326,7 +326,109 @@ coot::geometry_distortion_info_container_t::print() const {
 
 double
 coot::geometry_distortion_info_pod_container_t::print() const {
-   return -1.0;
+
+   // the pod version of geometry_distortion_info_container_t::print_using_atom_specs():
+   // we have atom specs here, not atom pointers.
+
+   std::cout << "Residue Distortion List: chain " << chain_id
+             << " residues " << min_resno << " to " << max_resno
+             << ", " << n_atoms << " atoms\n";
+
+   double sum_penalties_bonds    = 0;
+   double sum_penalties_angles   = 0;
+   double sum_penalties_torsions = 0;
+   double sum_penalties_chirals  = 0;
+   double sum_penalties_planes   = 0;
+   double sum_penalties_nbcs     = 0;
+
+   int n_restraints_bonds    = 0;
+   int n_restraints_angles   = 0;
+   int n_restraints_torsions = 0;
+   int n_restraints_chirals  = 0;
+   int n_restraints_planes   = 0;
+   int n_restraints_nbcs     = 0;
+
+   for (unsigned int i=0; i<geometry_distortion.size(); i++) {
+      const geometry_distortion_info_pod_t &gdi = geometry_distortion[i];
+      const simple_restraint &rest = gdi.restraint;
+      double pen_score = gdi.get_distortion();
+
+      std::string atom_info;
+      for (unsigned int j=0; j<gdi.atom_specs.size(); j++) {
+         if (j > 0) atom_info += " - ";
+         const atom_spec_t &spec = gdi.atom_specs[j];
+         atom_info += spec.chain_id + " " + std::to_string(spec.res_no) + " " + spec.atom_name;
+      }
+
+      std::string type_label;
+      switch (rest.restraint_type) {
+      case BOND_RESTRAINT:
+         type_label = "bond";
+         n_restraints_bonds++;
+         sum_penalties_bonds += pen_score;
+         break;
+      case ANGLE_RESTRAINT:
+         type_label = "angle";
+         n_restraints_angles++;
+         sum_penalties_angles += pen_score;
+         break;
+      case TORSION_RESTRAINT:
+      case TRANS_PEPTIDE_RESTRAINT:
+         type_label = "torsion";
+         n_restraints_torsions++;
+         sum_penalties_torsions += pen_score;
+         break;
+      case CHIRAL_VOLUME_RESTRAINT:
+         type_label = "chiral";
+         n_restraints_chirals++;
+         sum_penalties_chirals += pen_score;
+         break;
+      case PLANE_RESTRAINT:
+         type_label = "plane";
+         n_restraints_planes++;
+         sum_penalties_planes += pen_score;
+         break;
+      case NON_BONDED_CONTACT_RESTRAINT:
+         type_label = "non-bonded-contact";
+         n_restraints_nbcs++;
+         sum_penalties_nbcs += pen_score;
+         break;
+      default:
+         type_label = "other";
+         break;
+      }
+
+      std::cout << "   " << std::setw(18) << std::left << type_label << std::right << " "
+                << atom_info
+                << " target: " << rest.target_value
+                << " sigma: "  << rest.sigma
+                << " penalty: " << pen_score << "\n";
+   }
+
+   double total_distortion = get_distortion();
+
+   std::cout << "\nDistortion Summary:\n"
+             << "   " << n_restraints_bonds    << " bond restraints, penalty sum: "    << sum_penalties_bonds    << "\n"
+             << "   " << n_restraints_angles   << " angle restraints, penalty sum: "   << sum_penalties_angles   << "\n"
+             << "   " << n_restraints_torsions << " torsion restraints, penalty sum: " << sum_penalties_torsions << "\n"
+             << "   " << n_restraints_chirals  << " chiral restraints, penalty sum: "  << sum_penalties_chirals  << "\n"
+             << "   " << n_restraints_planes   << " plane restraints, penalty sum: "   << sum_penalties_planes   << "\n"
+             << "   " << n_restraints_nbcs     << " non-bonded contacts, penalty sum: " << sum_penalties_nbcs    << "\n"
+             << "   Total distortion: " << total_distortion << std::endl;
+
+   return total_distortion;
+}
+
+double
+coot::geometry_distortion_info_pod_container_t::get_distortion() const {
+
+   // the distortions were calculated when this container was filled - there are no
+   // atoms here with which to recalculate them.
+
+   double sum = 0.0;
+   for (unsigned int i=0; i<geometry_distortion.size(); i++)
+      sum += geometry_distortion[i].distortion_score;
+   return sum;
 }
 
 
@@ -598,6 +700,7 @@ coot::restraints_container_t::geometric_distortions_pod(bool include_distortion_
 
    geometry_distortion_info_pod_container_t distortion_vec_container;
    distortion_vec_container.chain_id = chain_id;
+   distortion_vec_container.n_atoms = n_atoms;
    for (unsigned int i=0; i<restraints_vec.size(); i++) {
       std::vector<atom_spec_t> atom_specs;
       double distortion = 0.0;
@@ -737,6 +840,24 @@ coot::restraints_container_t::geometric_distortions_pod(bool include_distortion_
          }
       }
    }
+
+   // Find max_resno and min_resno.  Unlike distortion_vector() (which uses the atom
+   // indices of the bond restraints) we use the residue spec of every restraint that
+   // was added - the pod container has no atom pointers.
+   //
+   if (! distortion_vec_container.geometry_distortion.empty()) {
+      int max_resno =  -9999999;
+      int min_resno = 999999999;
+      for (unsigned int i=0; i<distortion_vec_container.geometry_distortion.size(); i++) {
+         const int &this_resno = distortion_vec_container.geometry_distortion[i].residue_spec.res_no;
+         if (this_resno < min_resno)
+            min_resno = this_resno;
+         if (this_resno > max_resno)
+            max_resno = this_resno;
+      }
+      distortion_vec_container.set_min_max(min_resno, max_resno);
+   }
+
    return distortion_vec_container;
 }
 
