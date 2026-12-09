@@ -1,5 +1,11 @@
 --- Items---
 
+o pull in commits from Bernhard.
+
+o fsc with masking.
+
+o bring loc-res into Chapi
+
 o when acedrg is not in path, click on "Acedrg via CCD" menu item.
   Fix the user experience.
 
