@@ -5056,7 +5056,7 @@ int test_superpose(molecules_container_t &mc) {
 
          double dd = coot::Cartesian::lengthsq(atom_pos_1, atom_pos_2);
          double d1 = std::sqrt(dd);
-         std::cout << "test d1 " << d1 << std::endl;
+         std::cout << "DEBUG:: test d1 " << d1 << std::endl;
 
          // std::pair<std::string, std::string> ss_result_pair = mc.SSM_superpose(imol_1, "A", imol_2, "B");
          // ref ref mov mov
@@ -5094,7 +5094,7 @@ int test_superpose(molecules_container_t &mc) {
 
          dd = coot::Cartesian::lengthsq(atom_pos_1, atom_pos_3);
          double d2 = std::sqrt(dd);
-         std::cout << "test d2 " << d2 << std::endl;
+         std::cout << "DEBUG:: test d2 " << d2 << std::endl;
 
          unsigned int n_post = mc.get_number_of_molecules();
          if (n_pre == n_post)
@@ -5105,9 +5105,13 @@ int test_superpose(molecules_container_t &mc) {
          std::cout << "debug:: n_mol_pre " << n_pre << " n_mol_post " << n_post << std::endl;
          std::cout << "debug:: atom_pos_1 " << atom_pos_1 << " atom_pos_2 " << atom_pos_2
                    << " atom_pos_3 " << atom_pos_3 << " atom_pos_4 " << atom_pos_4 << std::endl;
+      } else {
+         std::cout << "ERROR:: bad molecule_2" << std::endl;
       }
+
+   } else {
+      std::cout << "ERROR:: bad molecule_1" << std::endl;
    }
-   std::cout << "done superpose test" << std::endl;
    return status;
 }
 
@@ -5942,7 +5946,7 @@ int test_other_user_defined_colours_other(molecules_container_t &mc) {
       mmdb::Atom *at_1 = mc.get_atom(imol, atom_spec);
       if (at_1) {
          std::map<unsigned int, std::array<float, 4> > colour_index_map;
-         colour_index_map[21] = {1.11111111, 1.111111, 0};
+         colour_index_map[21] = {1.11111111f, 1.111111f, 0.0f, 1.0f};
          std::string mode("COLOUR-BY-CHAIN-AND-DICTIONARY");
          mc.set_user_defined_bond_colours(imol, colour_index_map);
          std::vector<std::pair<std::string, unsigned int> > indexed_cids;
@@ -5971,12 +5975,63 @@ int test_other_user_defined_colours_other(molecules_container_t &mc) {
          }
          std::vector<colour_analysis_row> ca_1 = get_colour_analysis(bonds_1);
          std::vector<colour_analysis_row> ca_3 = get_colour_analysis(bonds_3);
-         // different vec indices because UD colour becomes the first colour.
-         // This is weird. When run in "single test only" the indices need to
-         // be 4 and 3. It might have something to do with reading the ATP at the start.
-         //
-         if (ca_3[3].count == (ca_1[2].count - 85))
-            status = 1;
+
+         // The rows of get_colour_analysis() are in the order in which the colours were
+         // first met, and both that order and the number of rows depend on what the
+         // earlier tests have put in the dictionary - so look the rows up by colour
+         // rather than by index.
+         auto colours_match = [] (const glm::vec4 &col_1, const glm::vec4 &col_2) {
+            float cf = 0.04; // the tolerance that get_colour_analysis() uses
+            if (std::fabs(col_2.r - col_1.r) < cf)
+               if (std::fabs(col_2.g - col_1.g) < cf)
+                  if (std::fabs(col_2.b - col_1.b) < cf)
+                     if (std::fabs(col_2.a - col_1.a) < cf)
+                        return true;
+            return false;
+         };
+
+         // -1 for a colour that is not in the analysis at all
+         auto count_for_colour = [colours_match] (const std::vector<colour_analysis_row> &ca,
+                                                  const glm::vec4 &col) {
+            for (const auto &row : ca)
+               if (colours_match(row.col, col))
+                  return static_cast<int>(row.count);
+            return -1;
+         };
+
+         const int n_recoloured = 85; // the atoms of //A/1-5 that the colour is applied to
+         const std::array<float, 4> &udc = colour_index_map[21];
+         glm::vec4 ud_colour(udc[0], udc[1], udc[2], udc[3]);
+
+         // the user-defined colour is new in bonds_3 and takes its atoms from one of the
+         // other colours - every other colour should be untouched
+         int n_ud = count_for_colour(ca_3, ud_colour);
+         bool ud_colour_is_new = (count_for_colour(ca_1, ud_colour) == -1);
+         unsigned int n_colours_reduced = 0;
+         bool other_colours_are_unchanged = true;
+         for (const auto &row : ca_1) {
+            int n_1 = static_cast<int>(row.count);
+            int n_3 = count_for_colour(ca_3, row.col);
+            if (n_3 == n_1) continue;
+            if (n_3 == (n_1 - n_recoloured)) {
+               n_colours_reduced++;
+            } else {
+               std::cout << "   colour " << glm::to_string(row.col) << " went from " << n_1
+                         << " to " << n_3 << std::endl;
+               other_colours_are_unchanged = false;
+            }
+         }
+
+         std::cout << "debug:: " << __FUNCTION__ << "(): user-defined colour "
+                   << glm::to_string(ud_colour) << " count " << n_ud << " (expected "
+                   << n_recoloured << ") new: " << ud_colour_is_new << " colours reduced: "
+                   << n_colours_reduced << std::endl;
+
+         if (n_ud == n_recoloured)
+            if (ud_colour_is_new)
+               if (n_colours_reduced == 1)
+                  if (other_colours_are_unchanged)
+                     status = 1;
 
       }
    }
@@ -8868,6 +8923,9 @@ int main(int argc, char **argv) {
          status += run_test(test_moorhen_h_bonds, "moorhen H-bonds ", mc);
          status += run_test(test_texture_as_floats, "Texture as Floats ", mc);
          status += run_test(test_n_map_sections, "N map sections ", mc);
+         status += run_test(test_ligand_contact_dots,   "ligand contact dots",      mc);
+         status += run_test(test_mutate_base,           "mutate base",              mc);
+
 #ifdef MAKE_ENHANCED_LIGAND_TOOLS
          status += run_test(test_pdbe_dictionary_depiction, "pdbe dictionary depiction", mc);
          // status += run_test(test_rdkit_mol, "RDKit mol", mc);
@@ -8935,8 +8993,7 @@ int main(int argc, char **argv) {
          // status += run_test(test_delete_all_waters, "Delete all waters", mc);
          // status += run_test(test_delete_all_hetgroups, "Delete all hetgroups", mc);
          // status += run_test(test_fixed_atoms_during_refinement, "Fixed atoms during refinement", mc);
-         status += run_test(test_ligand_contact_dots,   "ligand contact dots",      mc);
-         status += run_test(test_mutate_base,           "mutate base",              mc);
+
          if (status == n_tests) all_tests_status = 0;
 
          print_results_summary();
