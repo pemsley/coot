@@ -7149,7 +7149,7 @@ Bond_lines_container::do_colour_by_dictionary_and_by_chain_bonds_carbons_only(co
                                 draw_hydrogens_flag, do_goodsell_colour_mode);
    }
 
-   std::cout << "DEBUG::do_colour_by_dictionary_and_by_chain_bonds_carbons_only() calling add_polymer_bonds()" << std::endl;
+   // std::cout << "DEBUG::do_colour_by_dictionary_and_by_chain_bonds_carbons_only() calling add_polymer_bonds()" << std::endl;
    add_polymer_bonds(asc, model_number, atom_colour_type, &atom_colour_map,  // draw_missing_loops_flag not used here
                      draw_hydrogens_flag, do_goodsell_colour_mode);
 
@@ -7229,7 +7229,7 @@ Bond_lines_container::add_polymer_bonds(const atom_selection_container_t &asc,
                                         int draw_hydrogens_flag,
                                         bool do_goodsell_colour_mode) {
 
-   std::cout << "DEBUG:: add_polymer_bonds() " << model_number << std::endl;
+   // std::cout << "DEBUG:: add_polymer_bonds() " << model_number << std::endl;
 
    add_peptide_bonds(       asc, model_number, atom_colour_type, atom_colour_map_p, draw_hydrogens_flag, do_goodsell_colour_mode);
    add_phosphodiester_bonds(asc, model_number, atom_colour_type, atom_colour_map_p, draw_hydrogens_flag, do_goodsell_colour_mode);
