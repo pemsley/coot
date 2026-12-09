@@ -27,8 +27,12 @@
 using namespace coot::layla;
 
 #ifdef WINDOWS_MINGW
-LaylaState* global_instance = nullptr;
-GtkBuilder* global_layla_gtk_builder = nullptr;
+namespace coot::layla {
+extern "C" {
+   LaylaState* global_instance = nullptr;
+   GtkBuilder* global_layla_gtk_builder = nullptr;
+}
+}
 #endif
 
 bool coot::is_layla_initialized() {
