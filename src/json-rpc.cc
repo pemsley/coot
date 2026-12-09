@@ -7,7 +7,11 @@
 #include <thread>
 
 #include <gtk/gtk.h>
+#ifdef WINDOWS_MINGW
+#include <winsock2.h>
+#else
 #include <netinet/in.h>
+#endif // MINGW
 #include <fcntl.h>
 
 #include "utils/coot-utils.hh"
@@ -34,13 +38,68 @@ struct func_doc {
 
 
 
+#ifdef WINDOWS_MINGW
+static SOCKET server_fd = INVALID_SOCKET;
+static SOCKET client_fd = INVALID_SOCKET;
+#else
 static int server_fd = -1;
 static int client_fd = -1;
+#endif //WINDOWS_MINGW
 static int server_listen_count = 0;
 static std::vector<unsigned char> json_rpc_server_incoming_accumulator;
 static int32_t json_rpc_server_expected_length = -1;
 gint coot_socket_listener_idle_func(gpointer data);
 
+#ifdef WINDOWS_MINGW
+// BL says:: ported to windows
+void init_coot_socket_listener() {
+
+   int port = graphics_info_t::remote_control_port_number;
+
+           // before we can do anything we need to initialise Winsock
+   WSADATA wsaData;
+   int wsa_status = WSAStartup(MAKEWORD(2, 2), &wsaData);
+   if (wsa_status != 0) {
+      std::cerr << "BL ERROR:: WSAStartup failed: " << wsa_status << "\n";
+      return;
+   }
+
+   server_fd = socket(AF_INET, SOCK_STREAM, 0);
+   if (server_fd == INVALID_SOCKET) {
+      std::cerr << "Error: Unable to create socket\n";
+      return;
+   }
+
+   sockaddr_in addr;
+   std::memset(&addr, 0, sizeof(addr));
+   addr.sin_family = AF_INET;
+   addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK); // localhost only
+   addr.sin_port = htons(port);
+
+   BOOL optval = TRUE;
+   setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, (const char*)&optval, sizeof(optval));
+
+   if (bind(server_fd, (sockaddr*)&addr, sizeof(addr)) == SOCKET_ERROR) {
+      std::cerr << "Error: Unable to bind socket\n";
+      closesocket(server_fd);
+      server_fd = INVALID_SOCKET;
+      return;
+   }
+   if (listen(server_fd, 1) == SOCKET_ERROR) {
+      std::cerr << "Error: Unable to listen\n";
+      close(server_fd);
+      server_fd = INVALID_SOCKET;
+      return;
+   }
+
+           // Make server socket non-blocking
+   u_long mode = 1;
+   ioctlsocket(server_fd, FIONBIO, &mode);
+
+           // log this
+   std::cout << "INFO:: Socket listener initialized on port " << port << std::endl;
+}
+#else
 void init_coot_socket_listener() {
 
    int port = graphics_info_t::remote_control_port_number;
@@ -79,6 +138,7 @@ void init_coot_socket_listener() {
    // log this
    std::cout << "INFO:: Socket listener initialized on port " << port << std::endl;
 }
+#endif // WINDOWS_MINGW
 
 // called by c_inner_main() if we have guile
 void make_socket_listener_maybe() {
@@ -725,6 +785,44 @@ gint coot_socket_listener_idle_func(gpointer data) {
 
    };
 
+#ifdef WINDOWS_MINGW
+   auto write_all = [] (SOCKET fd, const std::string &s) {
+
+      const char* p = static_cast<const char*>(s.c_str());
+      size_t length = s.length();
+      int err;
+      while (length > 0) {
+         int n = send(fd, p, static_cast<int>(length), 0);
+         if (n == SOCKET_ERROR) {
+            err = WSAGetLastError();
+            std::cout << "BL DEBUG:: send() error: " << err << std::endl;
+            switch(err) {
+               case (WSAEINTR):
+                  std::cout << "DEBUG:: WSAEINTR" << std::endl;
+                  // try again
+                  break;
+               case (WSAEWOULDBLOCK):
+                  std::cout << "DEBUG:: WSAEWOULDBLOCK" << std::endl;
+                  // output buffer was filled - send() needs to be called again to finish sending s
+                  std::this_thread::sleep_for(std::chrono::microseconds(200));
+                  break;
+               default:
+                  std::cout << "DEBUG:: neither WSAEINTR not WSAEWOULDBLOCK, error is"
+                            << err << std::endl;
+                  return false;  // real error
+            }
+         }
+         if (n == 0) {
+            return false;  // connection closed
+         }
+         if (n > 0) {
+            p += n;
+            length -= n;
+         }
+      }
+      return true;
+   };
+#else
    auto write_all = [] (int fd, const std::string &s) {
 
       const char* p = static_cast<const char*>(s.c_str());
@@ -759,10 +857,130 @@ gint coot_socket_listener_idle_func(gpointer data) {
       }
       return true;
    };
+#endif // WINDOWS_MINGW
 
    std::cout << "listening " << server_listen_count << "..."<< std::endl;
    server_listen_count++;
 
+#ifdef WINDOWS_MINGW
+   // If no active client connection, accept one non-blockingly
+   if (client_fd == INVALID_SOCKET && server_fd != INVALID_SOCKET) {
+      client_fd = accept(server_fd, nullptr, nullptr);
+      if (client_fd != INVALID_SOCKET) {
+         // Set client socket non-blocking too
+         u_long mode = 1;
+         ioctlsocket(client_fd, FIONBIO, &mode);
+         std::cout << "Accepted new client socket connection.\n";
+      }
+   }
+   // If we have a client, read any incoming data non-blockingly
+   if (client_fd != INVALID_SOCKET) {
+
+      // Note: the frame accumulation/processing below mirrors the POSIX branch and is
+      // platform-neutral - it could be factored out into a shared lambda. That is until the
+      // else and exceptions...
+
+      // Sanity limit on the length prefix so that a bogus header can't wedge the connection
+      const uint32_t max_frame_length = 256 * 1024 * 1024;
+
+      auto close_client = [] () {
+         closesocket(client_fd);
+         client_fd = INVALID_SOCKET;
+         json_rpc_server_incoming_accumulator.clear();
+         json_rpc_server_expected_length = -1;
+      };
+
+      // Returns false if the length prefix is not acceptable
+      auto read_header = [max_frame_length] () {
+         if (json_rpc_server_expected_length == -1 && json_rpc_server_incoming_accumulator.size() >= 4) {
+            const unsigned char *h = json_rpc_server_incoming_accumulator.data();
+            uint32_t length = ((uint32_t)h[0] << 24) | ((uint32_t)h[1] << 16) |
+                              ((uint32_t)h[2] << 8)  |  (uint32_t)h[3];
+            if (length > max_frame_length) return false;
+            json_rpc_server_expected_length = static_cast<int32_t>(length);
+         }
+         return true;
+      };
+
+      // Read all available data in a loop (the socket is non-blocking)
+      bool keep_reading = true;
+      while (keep_reading) {
+         char chunk[4096];
+         int n_read = recv(client_fd, chunk, sizeof(chunk), 0);
+
+         if (n_read > 0) {
+            json_rpc_server_incoming_accumulator.insert(json_rpc_server_incoming_accumulator.end(),
+                                                        reinterpret_cast<unsigned char *>(chunk),
+                                                        reinterpret_cast<unsigned char *>(chunk) + n_read);
+
+            if (! read_header()) {
+               std::cerr << "Bad frame length - closing client connection\n";
+               close_client();
+               break;
+            }
+
+            // Process complete messages
+            while (json_rpc_server_expected_length != -1 &&
+                   json_rpc_server_incoming_accumulator.size() >= (size_t)(4 + json_rpc_server_expected_length)) {
+
+               std::string json_payload(json_rpc_server_incoming_accumulator.begin() + 4,
+                                        json_rpc_server_incoming_accumulator.begin() + 4 + json_rpc_server_expected_length);
+
+               std::cout << "<- Receiving: (" << json_rpc_server_expected_length
+                         << " bytes) " << json_payload << std::endl;
+
+               std::string response_str = handle_string_as_json(json_payload);
+               int32_t len = response_str.size();
+
+               std::cout << "debug:: response_str len " << len << std::endl;
+
+               char header[4];
+               header[0] = (len >> 24) & 0xFF;
+               header[1] = (len >> 16) & 0xFF;
+               header[2] = (len >> 8)  & 0xFF;
+               header[3] = (len)       & 0xFF;
+
+               std::string framed;
+               framed.reserve(4 + response_str.size());
+               framed.append(header, 4);        // 4-byte header
+               framed.append(response_str);     // JSON body
+               bool write_status = write_all(client_fd, framed);
+               if (! write_status) std::cout << "DEBUG:: write_all() failed" << std::endl;
+
+               // Remove processed message from accumulator
+               json_rpc_server_incoming_accumulator.erase(json_rpc_server_incoming_accumulator.begin(),
+                                                          json_rpc_server_incoming_accumulator.begin() + 4 + json_rpc_server_expected_length);
+               json_rpc_server_expected_length = -1;
+
+               // Is there another message header in the accumulator?
+               if (! read_header()) {
+                  std::cerr << "Bad frame length - closing client connection\n";
+                  close_client();
+                  keep_reading = false;
+                  break;
+               }
+            }
+
+         } else if (n_read == 0) {
+            std::cout << "Client disconnected.\n";
+            close_client();
+            keep_reading = false;
+         } else {
+            // n_read == SOCKET_ERROR
+            int err = WSAGetLastError();
+            if (err == WSAEWOULDBLOCK) {
+               keep_reading = false; // no more data right now
+            } else if (err == WSAEINTR) {
+               // try again
+            } else {
+               std::cerr << "Socket read error " << err << "\n";
+               close_client();
+               keep_reading = false;
+            }
+         }
+      }
+   }
+#else
    // If no active client connection, accept one non-blockingly
    if (client_fd < 0 && server_fd >= 0) {
       client_fd = accept(server_fd, nullptr, nullptr);
@@ -881,6 +1099,7 @@ gint coot_socket_listener_idle_func(gpointer data) {
          }
       }
    }
+#endif // WINDOWS_MINGW
    // Always return 1 (TRUE) to keep idle handler running
    return 1;
 
