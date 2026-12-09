@@ -98,7 +98,7 @@ graphics_info_t::load_freetype_font_textures() {
 
          // std::cout << "Storing characture with texture id " << texture << std::endl;
          // Now store the character
-         GLuint face_glyph_advance_x = face->glyph->advance.x;
+         FT_Pos face_glyph_advance_x = face->glyph->advance.x;
          FT_character character = {
                                    texture,
                                    glm::ivec2(face->glyph->bitmap.width, face->glyph->bitmap.rows),
