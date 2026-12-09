@@ -1,89 +1,235 @@
 #!/bin/bash
 # This is the master script to make a windows Coot installer
 #
-# args: pre-release guile installer_only
+# options: [--stable | --pre-release] [--installer-only] [--debug-installer]
+#          [--clean-disk] [--min-free-mb N] [--force] [-h | --help]
 #
 # 1.) build a python version
-# 2.) build a python + guile version
-# 3.) pack into an installer
+# 2.) pack into an installer
 #
-# can take build_coot_prerelease arg to manually build stable release e.g.
-# is command line arg here... damn msys shell
-#
-# set this to "no" if you don't want to compile the pre-release code.
-# build_coot_prerelease=
-build_coot_prerelease=${1:-1}
+# ---- command line (BEGIN-CMDLINE) ----------------------------------------------
+usage() {
+  cat <<EOF
+Usage: $(basename "$0") [options]
+
+Options:
+  --stable           build the stable release
+  --pre-release      build the pre-release (default)
+  --installer-only   do not build, only make the installer
+  --debug-installer  make a debug installer
+  --clean-disk       free disk space (cleanmgr, remove_binaries.sh) if it is low
+  --min-free-mb N    free disk space needed, in MB (default: installer only 500,
+                     build 1000, clean build 5000)
+  --force            continue even if the scripts differ from the repository or if
+                     the disk space is low
+  --monomers NAME    the monomer library tarball the installer downloads, e.g. monomers_180325.tar.gz or just
+                     180325 (default: the newest one of the monomers release on GitHub)
+  -h, --help         show this help
+
+Marker files in /z/ override these options.
+
+Exit codes: 0 installer made or already up to date, 2 wrong usage, 3 a check failed (scripts
+differ from the repository, low disk space, not a mingw64/clang64 shell), 4 build failed,
+5 tests failed, 6 makensis failed.
+EOF
+}
+
+arg_prerelease=1
+arg_installer_only=0
+arg_debug_installer=0
+arg_clean_disk=0
+arg_min_free_mb=
+arg_force=0
+arg_monomers=
+
+while [ $# -gt 0 ] ; do
+  case "$1" in
+    --stable)          arg_prerelease=0 ;;
+    --pre-release)     arg_prerelease=1 ;;
+    --installer-only)  arg_installer_only=1 ;;
+    --debug-installer) arg_debug_installer=1 ;;
+    --clean-disk)      arg_clean_disk=1 ;;
+    --force)           arg_force=1 ;;
+    --min-free-mb)     if [ $# -lt 2 ] ; then echo "--min-free-mb needs a number" >&2 ; usage >&2 ; exit 2 ; fi
+                       arg_min_free_mb=$2 ; shift
+                       case "$arg_min_free_mb" in ''|*[!0-9]*) echo "--min-free-mb needs a number, not '$arg_min_free_mb'" >&2 ; exit 2 ;; esac ;;
+    --monomers)        if [ $# -lt 2 ] ; then echo "--monomers needs a file name" >&2 ; usage >&2 ; exit 2 ; fi
+                       arg_monomers=$2 ; shift ;;
+    -h|--help)         usage; exit 0 ;;
+    -*) echo "unknown option: $1" >&2; usage >&2; exit 2 ;;
+    *)  echo "unexpected argument: '$1' (positional arguments are no longer supported)" >&2
+        usage >&2; exit 2 ;;
+  esac
+  shift
+done
+# ---- end command line (END-CMDLINE) --------------------------------------------
+
+# markers in /z/ override the options above. Note each one that is found, so that it shows up in
+# the log (marker_notes is printed again at the start of the logged part).
+marker_notes=
+marker_note() { echo "$*" ; marker_notes="${marker_notes}$*"$'\n' ; }
+
+# build_coot_prerelease: 1 = pre-release (default), 0 = stable (--stable)
+build_coot_prerelease=$arg_prerelease
 if [ -e /z/make_stable_build ] ; then
+  marker_note "marker /z/make_stable_build: stable release (command line: build_coot_prerelease=$arg_prerelease)"
   build_coot_prerelease=0
   if [ -e /z/make_clean_wincoot_stable ] ; then
+     marker_note "marker /z/make_clean_wincoot_stable: veryclean (marker is removed)"
      extra_flag="veryclean"
      rm /z/make_clean_wincoot_stable
   fi
 fi
-if [ -z "$build_coot_prerelease" ] ; then
-  build_coot_prerelease=0
-fi
 
 if [ "$build_coot_prerelease" -ne "0" ] ; then 
   if [ -e /z/make_clean_wincoot_prerelease ] ; then
+     marker_note "marker /z/make_clean_wincoot_prerelease: veryclean (marker is removed)"
      extra_flag="veryclean"
      rm /z/make_clean_wincoot_prerelease
   fi
 fi
 
-# option to not build guile
-# BL note:: this needs to become more flexible!!!
 # fix make installer logic, rather check that ok 
-make_guile=${2:-0}
-if [ -e /z/make_guile ] ; then
-  make_guile=1
-fi
-if [ -z "$make_guile" ] ; then
-  make_guile=1
-fi
 
-# BL note:: this needs to become more flexible!!!
-make_installer_only=${3:-0}
+make_installer_only=$arg_installer_only
 if [ -e /z/make_installer_only ] ; then
-  make_installer_only=1
-fi
-if [ -z "$make_installer_only" ] ; then
+  marker_note "marker /z/make_installer_only: installer only (command line: $arg_installer_only)"
   make_installer_only=1
 fi
 
-# BL note:: this needs to become more flexible!!!
-build_enhanced_ligand=${4:-1}
-if [ -e /z/make_no_EL ] ; then
-  build_enhanced_ligand=0
+debug_mode_installer=$arg_debug_installer
+# marker: make a debug installer (no files are packed - for testing this script)
+if [ -e /z/make_installer_debug ] ; then
+  marker_note "marker /z/make_installer_debug: debug installer (command line: $arg_debug_installer)"
+  debug_mode_installer=1
 fi
-if [ -z "$build_enhanced_ligand" ] ; then
-  build_enhanced_ligand=1
-fi
+
+# The enhanced ligand option (5th arg, /z/make_no_EL) has been removed. build-it-win
+# defaults to NOT building enhanced ligand, so it is asked for explicitly here (as before).
+build_enhanced_ligand=1
 
 #
 BINARY_DIR=/c/msys64/home/bernhard/public_html/software/binaries/pre-release
 PRE_BINARY_DIR=/c/msys64/home/bernhard/public_html/software/binaries/pre-release
-# test if there is enough disk space first
-(
-fsutil.exe volume diskfree c: > ${HOME}/diskspace.tmp
-free_line=`grep 'avail' ${HOME}/diskspace.tmp`
-free_space=${free_line:30}
-set -- ${free_space}
-if [[ $1 -gt 500000000 ]] ; then
-   echo enough disk space $free_space, continue
+# ---- are the build scripts the ones in the repository? ---------------------------
+# Compares windows/wincoot-autobuild-all and build-it-win with the committed version
+# (uncommitted changes) and with upstream (newer commits). If they differ: say so and
+# ask (at a terminal) or give up (headless). --force builds anyway.
+check_scripts_vs_repo() {
+  local repo=${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)}
+  [ -e "$repo/.git" ] || repo=$HOME/Projects/coot-gtk4
+  if ! git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 ; then
+    echo "WARNING: $repo is not a git repository - cannot check the build scripts" >&2
+    return 0
+  fi
+  local f problems="" nl=$'\n' have_upstream=0 ans
+  if git -C "$repo" rev-parse -q --verify '@{u}' >/dev/null 2>&1 ; then
+    if timeout 30 git -C "$repo" fetch -q 2>/dev/null ; then
+      have_upstream=1
+    else
+      echo "note: git fetch failed - not checking for newer commits upstream" >&2
+    fi
+  fi
+  for f in windows/wincoot-autobuild-all build-it-win ; do
+    git -C "$repo" diff --quiet HEAD -- "$f" 2>/dev/null
+    [ $? -eq 1 ] && problems="${problems}  $f has uncommitted changes${nl}"
+    if [ $have_upstream = 1 ] && [ -n "$(git -C "$repo" log --oneline 'HEAD..@{u}' -- "$f" 2>/dev/null)" ] ; then
+      problems="${problems}  $f has newer commits upstream${nl}"
+    fi
+  done
+  [ -z "$problems" ] && return 0
+  echo "The build scripts differ from the repository:" >&2
+  printf '%s' "$problems" >&2
+  echo "Commit or revert the changes, or update with 'git -C $repo pull', or use --force." >&2
+  if [ "$arg_force" = 1 ] ; then
+    echo "--force given: continuing anyway" >&2
+    return 0
+  fi
+  if [ -t 0 ] ; then
+    read -r -p "Continue anyway? [y/N] " ans
+    case "$ans" in [yY]|[yY][eE][sS]) return 0 ;; esac
+  fi
+  return 1
+}
+# ---- free disk space ---------------------------------------------------------------
+# how much do we need (MB)? --min-free-mb overrides:
+#   installer only 500, normal build 1000, clean build (veryclean) 5000
+if [ -n "$arg_min_free_mb" ] ; then
+  min_free_mb=$arg_min_free_mb
+elif [ "$make_installer_only" = 1 ] ; then
+  min_free_mb=500
+elif [ "$extra_flag" = "veryclean" ] ; then
+  min_free_mb=5000
 else
-   echo delete windows files with cleanmgr
-   # note: not compressing old files!!
-   cleanmgr /sagerun:69
-   echo not enough disk space left, run clean up script first
-   sh ${HOME}/remove_binaries.sh $PRE_BINARY_DIR
+  min_free_mb=1000
 fi
-rm ${HOME}/diskspace.tmp
-) 2>&1 > $HOME/disk-space-status
-OS=`uname`
+
+# free space in MB on the drive of $HOME. df works without admin rights (fsutil does not).
+free_space_mb() {
+  local kb
+  kb=$(df -kP "$HOME" 2>/dev/null | awk 'NR==2 {print $4}')
+  case "$kb" in ''|*[!0-9]*) return 1 ;; esac
+  echo $((kb / 1024))
+}
+
+disk_msg() { echo "$*" | tee -a "$HOME/disk-space-status" ; }
+
+check_disk_space() {
+  local free
+  : > "$HOME/disk-space-status"
+  if ! free=$(free_space_mb) ; then
+    disk_msg "ERROR: cannot determine the free disk space"
+    [ "$arg_force" = 1 ] && { disk_msg "--force given: continuing anyway" ; return 0 ; }
+    return 1
+  fi
+  if [ "$free" -ge "$min_free_mb" ] ; then
+    disk_msg "enough disk space: $free MB free (need $min_free_mb MB), continue"
+    return 0
+  fi
+  if [ "$arg_clean_disk" = 1 ] ; then
+    disk_msg "low disk space: $free MB free (need $min_free_mb MB), cleaning up"
+    echo delete windows files with cleanmgr
+    # note: not compressing old files!!
+    cleanmgr /sagerun:69
+    echo not enough disk space left, run clean up script first
+    sh ${HOME}/remove_binaries.sh $PRE_BINARY_DIR
+    free=$(free_space_mb) || free=0
+    if [ "$free" -ge "$min_free_mb" ] ; then
+      disk_msg "enough disk space now: $free MB free (need $min_free_mb MB), continue"
+      return 0
+    fi
+  fi
+  disk_msg "ERROR: low disk space: $free MB free, need $min_free_mb MB"
+  disk_msg "free some space, use --clean-disk, or lower the limit with --min-free-mb"
+  [ "$arg_force" = 1 ] && { disk_msg "--force given: continuing anyway" ; return 0 ; }
+  return 1
+}
+
+check_scripts_vs_repo || exit 3
+check_disk_space || exit 3
+case "$MSYSTEM" in
+  MINGW64|UCRT64|CLANG64|CLANGARM64) ;;
+  *) echo "ERROR: not in a mingw64/ucrt64/clang64/clangarm64 shell (MSYSTEM='$MSYSTEM')" >&2 ; exit 3 ;;
+esac
+OS=`uname -s`
+OS=${MSYSTEM}_NT-${OS#*_NT-}
 OS=${OS%-*}
 HOST=`hostname`
 HOST=${HOST%-*}
+echo "BL DEBUG:: OS and HOST " $OS $HOST
+
+# the GTK system the installed trees are named after (...-gtk4). For an old gtk2 tree: gtk_version=2 in the environment.
+gtk_version=${gtk_version:=4}
+
+# Label of the installer per build environment: mingw64 was the default and stays unlabelled, the others are
+# labelled (WinCoot-<ver>-clang64.exe). When clang becomes the default, move the empty label to CLANG64 here
+# (and label MINGW64 if it still exists). The label becomes part of the version, see FLAVOUR in the .nsi.
+case "$MSYSTEM" in
+  MINGW64)    installer_flavour= ;;
+  CLANG64)    installer_flavour=-clang64 ;;
+  CLANGARM64) installer_flavour=-clangarm64 ;;
+  UCRT64)     installer_flavour=-ucrt64 ;;
+esac
 
 # function to copy all logs to windos host
 # not copying status files yet. FIXME
@@ -96,65 +242,162 @@ function copy_logs {
       # copy log files from local to public html
       cp -p $LOCAL_HTML_LOGS/gtk2-build.log $PUBLIC_HTML_LOGS/
       cp -p $LOCAL_HTML_LOGS/gtk2-build.log $PUBLIC_HTML_LOGS/gtk2-python-build.log
-      cp -a $LOCAL_HTML_LOGS/$HOSTLOG_STUB  $PUBLIC_HTML_LOGS/
+      [ -n "$HOSTLOG_STUB" ] && [ -d "$LOCAL_HTML_LOGS/$HOSTLOG_STUB" ] && cp -a $LOCAL_HTML_LOGS/$HOSTLOG_STUB  $PUBLIC_HTML_LOGS/
       cp -p $LOCAL_HTML_LOGS/gtk2-test.log  $PUBLIC_HTML_LOGS/
       cp -p $LOCAL_HTML_LOGS/gtk2-test.log  $PUBLIC_HTML_LOGS/gtk2-python-test.log
-  else
-    # copy log files from local to public html
-    if [ $make_guile != 0 ] ; then 
-      cp -p $LOCAL_HTML_LOGS/gtk2-guile-build.log $PUBLIC_HTML_LOGS/
-      cp -a $LOCAL_HTML_LOGS/${HOSTLOG_STUB}-guile/.  $PUBLIC_HTML_LOGS/
-      cp -p $LOCAL_HTML_LOGS/gtk2-guile-test.log  $PUBLIC_HTML_LOGS/
-    fi
   fi
 
+}
+
+# ---- the version of the installed tree ---------------------------------------------------------------
+# Not from a file we maintain (the old coot-version file went stale) but from the installed files
+# themselves: what the installed WinCoot.exe says (--version) and the installed coot.appdata.xml (newest
+# <release>). If build-it-win has just given a version, that has to agree as well. A mismatch stops the
+# installer (returns 1). If WinCoot.exe cannot be run here, the other source(s) alone are used, and it is said.
+get_wincoot_version() {
+  local exe="$install_top_dir/bin/WinCoot.exe" bin_out="" first v_bin v_ad v_given=$wincoot_version v found="" mismatch=0
+  if [ -x "$exe" ] ; then
+    bin_out=$( cd "${TMPDIR:-/tmp}" && PATH="$install_top_dir/bin:$install_top_dir/lib:$PATH" timeout 30 "$exe" --version 2>/dev/null | head -n 4 | tr -d '\r' )
+  fi
+  first=${bin_out%%$'\n'*}
+  v_bin=${first%% *}                                  # "1.3.4 (revision-count 20691)" -> 1.3.4
+  case "$v_bin" in [0-9]*) ;; *) v_bin= ;; esac       # anything else is not a version
+  v_ad=$(sed -n 's/.*<release version="\([^"]*\)".*/\1/p' "$install_top_dir/share/appdata/coot.appdata.xml" 2>/dev/null | tr -d '\r' | head -n 1)
+  for v in "$v_bin" "$v_ad" "$v_given" ; do
+    [ -z "$v" ] && continue
+    if [ -z "$found" ] ; then found=$v ; elif [ "$found" != "$v" ] ; then mismatch=1 ; fi
+  done
+  if [ "$mismatch" = 1 ] ; then
+    echo "ERROR: the version of $install_top_dir is not consistent:" >&2
+    echo "         WinCoot.exe --version : ${v_bin:-(not available)}" >&2
+    echo "         installed appdata     : ${v_ad:-(not found)}" >&2
+    [ -n "$v_given" ] && echo "         build-it-win          : $v_given" >&2
+    echo "       Is the tree half updated? Nothing is made from it." >&2
+    return 1
+  fi
+  if [ -z "$found" ] ; then
+    echo "ERROR: no version found for $install_top_dir (WinCoot.exe --version did not work, no share/appdata/coot.appdata.xml)" >&2
+    return 1
+  fi
+  [ -z "$v_bin" ] && echo "WARNING: could not run $exe --version, the version is taken from the other source(s) only"
+  wincoot_version=$found
+  echo "version of the installed tree: $wincoot_version (WinCoot.exe: ${v_bin:-n/a}, appdata: ${v_ad:-n/a}${v_given:+, build-it-win: $v_given})"
+  if [ -n "$bin_out" ] ; then
+     echo "$bin_out" | sed 's/^/   WinCoot.exe says: /'
+  fi
+  return 0
+}
+
+# ---- the monomer library the installer downloads ----------------------------------------------------------
+# The installer downloads the monomer library when it is run: monomers_base + the file name (the same location
+# as cif_dict_location in the .nsi, which is checked below). Here only the FILE NAME is worked out and passed on
+# (--monomers NAME, or just its date; otherwise the newest one of the release on GitHub). The file is fetched once
+# into the extras folder, so that we know it is really there: no installer if it cannot be found or is damaged.
+# Nothing is downloaded when the local file is there. If GitHub cannot be asked, the newest local file is used.
+monomers_repo=${monomers_repo:=bernhardcl/monomers}
+monomers_base=${monomers_base:=https://github.com/${monomers_repo}/releases/latest/download/}
+monomers_api=${monomers_api:=https://api.github.com/repos/${monomers_repo}/releases/latest}
+monomers_dir=${monomers_dir:=${HOME}/autobuild/extras}
+monomers_name_from_json() {
+  sed -n 's/.*"name": *"\(monomers[^"\/]*\.tar\.gz\)".*/\1/p' | tail -n 1
+}
+get_monomers() {
+  local name=$arg_monomers f wget_status=0
+  case "$name" in
+    '')        ;;                                  # not given: the newest one (below)
+    *[!0-9]*)  ;;                                  # a file name
+    *)         name=monomers_$name.tar.gz ;;       # only the date, e.g. 180325
+  esac
+  if [ -z "$name" ] ; then
+    name=$(wget -q -T 30 -t 2 -O - "$monomers_api" 2>/dev/null | monomers_name_from_json)
+    if [ -z "$name" ] ; then
+      name=$(ls -t "$monomers_dir"/monomers_*.tar.gz 2>/dev/null | head -n 1) ; name=${name##*/}
+      if [ -z "$name" ] ; then
+        echo "ERROR: cannot find out the newest monomer library (no answer from $monomers_api) and there is none in $monomers_dir." >&2
+        echo "       Give it with --monomers NAME." >&2
+        return 1
+      fi
+      echo "WARNING: cannot ask $monomers_api - using the newest monomer library already here: $name"
+    fi
+  fi
+  case "$name" in
+    */*|*\\*)          echo "ERROR: --monomers wants a file name, not a path: $name" >&2 ; return 1 ;;
+    monomers*.tar.gz)  ;;
+    *)                 echo "ERROR: the monomer library has to be a monomers*.tar.gz file, not: $name" >&2 ; return 1 ;;
+  esac
+  f=$monomers_dir/$name
+  if [ -s "$f" ] && gzip -t "$f" 2>/dev/null ; then
+    echo "monomer library: using the local file $f"
+  else
+    if [ -e "$f" ] ; then echo "WARNING: $f is incomplete or damaged - fetching it again" ; rm -f "$f" ; fi
+    mkdir -p "$monomers_dir"
+    echo "fetching ${monomers_base}${name} (about 100 MB)"
+    wget -q -T 60 -t 2 -O "$f.part" "${monomers_base}${name}" ; wget_status=$?   # -q: the signed download address stays out of the log
+    [ "$wget_status" = 0 ] && mv "$f.part" "$f"
+    rm -f "$f.part"
+    if [ ! -s "$f" ] || ! gzip -t "$f" 2>/dev/null ; then
+      echo "ERROR: the monomer library $name could not be fetched from $monomers_base (wget exit status $wget_status, or the file is damaged)." >&2
+      rm -f "$f"
+      return 1
+    fi
+  fi
+  # the installer downloads from the location written in the .nsi: it has to be the one used here
+  if ! grep -qF "\"${monomers_base}\"" "$wincoot_installer_script" ; then
+    echo "ERROR: the monomer library location here ($monomers_base) is not the one in $wincoot_installer_script (cif_dict_location)." >&2
+    return 1
+  fi
+  cif_dict_filename=$name
+  echo "monomer library for the installer: $cif_dict_filename"
+  return 0
+}
+
+# The variables build-it-win leaves in ~/wincoot-installer-variables. Only used if that file was written
+# by the build-it-win run just now ($1 = a stamp file made before the run), and only the keys we need
+# (not build_coot_prerelease: it would override the command line).
+import_build_it_variables() {
+  local f=${HOME}/wincoot-installer-variables k v
+  if [ ! -f "$f" ] || [ ! "$f" -nt "$1" ] ; then
+    echo "WARNING: $f was not written by this build-it-win run - not using it"
+    return 1
+  fi
+  for k in coot_build_status coot_test_status wincoot_version binary_type_latest HOSTLOG_STUB ; do
+    v=$(sed -n "s/^$k=//p" "$f" | tail -n 1)
+    printf -v "$k" '%s' "$v"
+  done
 }
 
 # location of the build-it script
 build_it=${HOME}/Projects/coot-gtk4/build-it-win
 
 # location of makensis.exe
-makensis="/c/Program Files (x86)/NSIS/makensis.exe"
+makensis="/c/Programs/NSIS/makensis.exe"
 
 # location of installerscript
 wincoot_installer_script=${HOME}/Projects/coot-gtk4/windows/WinCoot_install_masta.nsi
 
-# coot_version file for python and guile+python build
 LOCAL_HTML_LOGS=$HOME/public_html/build-logs/${OS}-${HOST}
 PUBLIC_HTML_LOGS=/z/build-logs/${OS}-${HOST}
 PUBLIC_STABLE_DEST_DIR=${PUBLIC_STABLE_DEST_DIR:=/z/software/binaries/stable}
 PUBLIC_NIGHTLY_DEST_DIR=${PUBLIC_NIGHTLY_DEST_DIR:=/z/software/binaries/pre-release}
 
-# before we start building, lets update the test data files
-#cp -ur /h/data/greg-data/* ~/data/greg-data
-# not any more, dealt with in build-it-win
+# no git pull here: check_scripts_vs_repo (above) reports if this script or build-it-win
+# differ from the repository. Update the repository by hand if needed.
 
-# before we really start building, lets do a git pull from BL repo to get the
-# latest build script
-cd ~/Projects/coot-gtk4
-git pull 
-cd -
-
-# we build both, python and guile+python, coot versions until we have 
-# the same coot version for both
-# give up after 3 tries
+# we build the python coot version. Give up after 3 tries.
 coot_version_status=1
 coot_test_status=1
-build_cycle=0
 minor_build_cycle=0
 build_installer=0
+exit_code=0   # the exit code of this script after the build, see the usage text
 (
+
+# the marker files found at the start (they override the options):
+printf '%s' "$marker_notes"
 
 if [ $build_coot_prerelease == 0 ] ; then 
   echo building stable installer
 else
   echo building pre-release installer
-fi
-
-if [ $make_guile == 0 ] ; then 
-  echo building without guile
-else
-  echo building with guile
 fi
 
 if [ $make_installer_only == 1 ] ; then
@@ -164,13 +407,13 @@ else
 fi
 
 if [ "$build_coot_prerelease" = "0" ] ; then
-    install_top_dir=${HOME}/autobuild/${OS}-${HOST}-gtk4
+    install_top_dir=${HOME}/autobuild/${OS}-${HOST}-gtk${gtk_version}
 else
-    install_top_dir=${HOME}/autobuild/${OS}-${HOST}-pre-release-gtk4
+    install_top_dir=${HOME}/autobuild/${OS}-${HOST}-pre-release-gtk${gtk_version}
 fi
 
 # another checkpoint to remove debug symbols
-strip $install_top_dir/bin/coot-bin.exe
+[ -f $install_top_dir/bin/coot-bin.exe ] && strip $install_top_dir/bin/coot-bin.exe
 
 if [ $make_installer_only == 0 ] ; then
 
@@ -185,33 +428,27 @@ if [ $make_installer_only == 0 ] ; then
 
       # do the build
       echo Now build with:: run_tests=true build_coot_prerelease=${build_coot_prerelease} build_enhanced_ligand=$build_enhanced_ligand $build_it $extra_flag
+      build_stamp=${HOME}/.wincoot-autobuild-stamp ; : > $build_stamp   # to tell later if build-it-win wrote its variables now
       run_tests=true build_coot_prerelease=${build_coot_prerelease} build_enhanced_ligand=$build_enhanced_ligand $build_it $extra_flag
       python_build_status=$?
       echo "python build (and test) status: " $python_build_status
       copy_logs python
-      # read in variables from install run
-      . ${HOME}/wincoot-installer-variables
-      # NOTE:: this overrides what is given in commandline args. Shouldnt. FIXME
-      if [ -z "$build_coot_prerelease" ] ; then
-          build_coot_prerelease=0
+      # the variables build-it-win leaves behind: only if this run wrote them (see import_build_it_variables)
+      if import_build_it_variables "$build_stamp" ; then
+          # copy to public place too
+          cp ${HOME}/wincoot-installer-variables $PUBLIC_HTML_LOGS/
+      else
+          coot_build_status=$python_build_status   # no fresh file: use the exit status of build-it-win itself
       fi
       if [ -z "$coot_test_status" ] ; then
           coot_test_status=1
       fi
-      # copy to public place too
-      cp ${HOME}/wincoot-installer-variables $PUBLIC_HTML_LOGS/
 
-      # if failed dont bother with a guile build and other settings
+      # if failed dont bother with other settings
       if [ "$coot_build_status" = "0" ] ; then
 
-          COOT_PYTHON_VERSION=$install_top_dir/coot-version
-          if [ $make_guile != 0 ] ; then 
-              COOT_GUILE_VERSION=$install_top_dir-guile/coot-version
-              diff ${COOT_PYTHON_VERSION} ${COOT_GUILE_VERSION} 
-              coot_version_status=$?
-          else
-              coot_version_status=0
-          fi
+          # python build ok: nothing else to build now, so leave the loop
+          coot_version_status=0
 
           if [ "$build_coot_prerelease" = "0" ] ; then
           # stable release
@@ -221,56 +458,6 @@ if [ $make_installer_only == 0 ] ; then
               touch /z/make_clean_wincoot_stable
           fi
 
-          if [ $make_guile != 0 ] ; then 
-              echo 'waiting for guile build      ' > $PUBLIC_HTML_LOGS/gtk2-test-status
-              echo BUILDING:: python+guile WinCoot
-              # possibly could simplify extra flag, but issue if bails out on guile build
-              extra_flag=
-              if [ "$minor_build_cycle" = "2" ] ; then
-                  extra_flag="clean"
-              fi
-              if [ "$build_coot_prerelease" = "0" ] ; then
-              # stable release
-                  if [ -e /z/make_clean_wincoot_stable-guile ] ; then
-                      extra_flag="veryclean"
-                      rm /z/make_clean_wincoot_stable-guile
-                  fi
-              else
-              # pre-release
-                  if [ -e /z/make_clean_wincoot_prerelease-guile ] ; then
-                      extra_flag="veryclean"
-                      rm /z/make_clean_wincoot_prerelease-guile
-                  fi
-              fi
-              echo Now build with:: run_tests=true build_coot_prerelease=${build_coot_prerelease} $build_it guile $extra_flag
-              run_tests=true build_coot_prerelease=${build_coot_prerelease} $build_it guile $extra_flag
-
-              copy_logs guile
-              diff ${COOT_PYTHON_VERSION} ${COOT_GUILE_VERSION} 
-              coot_version_status=$?
-
-              if [ "$build_coot_prerelease" = "0" ] ; then
-                  # stable release
-                  touch /z/make_clean_wincoot_prerelease-guile
-              else
-                  # pre-release
-                  touch /z/make_clean_wincoot_stable-guile
-              fi
-
-              if [ "$coot_version_status" = "1" ] ; then
-                  echo 'python and python+guile build differ => build again'
-                  build_cycle=$(($build_cycle+1))
-                  echo tried $build_cycle times so far
-                  if [ "$build_cycle" = "3" ] ; then
-                      echo We tried 3 times to build consistent python and python+guile version
-                      echo BUT FAILED!!
-                      echo exiting build!
-                      build_installer=1
-                      coot_version_status=0
-                  fi
-              fi
-          fi 
-          # end make_guile block
       else
           # Coot build was bad
 
@@ -304,17 +491,30 @@ if [ $make_installer_only == 0 ] ; then
               echo BUT FAILED!!
               echo exiting build!
               build_installer=1
+              exit_code=4
               coot_version_status=0
           fi
       fi
     done
 else
  # this is for installer only
-    rm /z/make_installer_only
-    . ${HOME}/wincoot-installer-variables
+    rm -f /z/make_installer_only
+    # the tests are not run for an installer only
     coot_test_status=0
-    echo '!define WinCootVersion "'${wincoot_version}'"' >$install_top_dir/coot-version
-    echo '!define cif_dict_filename "monomers_180325.tar.gz"' >>$install_top_dir/coot-version
+fi
+
+# the version for the installer. It must agree between the installed WinCoot.exe, the installed appdata and
+# (if build-it-win just ran) build-it-win. If it does not, or cannot be found: no installer, exit code 3.
+if ! get_wincoot_version ; then
+   build_installer=1
+   [ "$exit_code" = 0 ] && exit_code=3
+fi
+
+# the monomer library for the installer (see get_monomers): its file name, and the file has to be here. If not: no
+# installer, exit code 3.
+if [ "$build_installer" = 0 ] && ! get_monomers ; then
+   build_installer=1
+   [ "$exit_code" = 0 ] && exit_code=3
 fi
 
 # flag for makensis, i.e. overwrite binary dir when stable release
@@ -332,8 +532,36 @@ if [ "$build_coot_prerelease" != "1" ] ; then
    PUBLIC_BINARY_DIR=$PUBLIC_STABLE_DEST_DIR
 fi
 
+if [ "$debug_mode_installer" == "1" ] ; then
+   # a debug installer goes to its own directory under binaries/ (next to pre-release and stable), so
+   # that it can be published, or not, independently of the real installers. It also has "-debug" in
+   # its name (see wincoot_exe below). This replaces the binary_dir flag set for stable above.
+   BINARY_DIR=`dirname ${BINARY_DIR}`/debug
+   mkdir -p ${BINARY_DIR}
+   makensis_flag="//Dbinary_dir=`cygpath -aw ${BINARY_DIR}` //DDEBUG"
+   echo nsis flag is $makensis_flag
+fi
+
+# a flavoured installer (e.g. clang64) is labelled by the .nsi, see FLAVOUR there
+if [ -n "$installer_flavour" ] ; then
+   makensis_flag="$makensis_flag //DFLAVOUR=$installer_flavour"
+   echo nsis flag is $makensis_flag
+fi
+
+# the version for the .nsi (it only reads the coot-version file in the install tree if it is not given here)
+makensis_flag="$makensis_flag //DWinCootVersion=$wincoot_version"
+echo nsis flag is $makensis_flag
+
+# the monomer library the installer downloads: only the file name (the location is in the .nsi)
+makensis_flag="$makensis_flag //Dcif_dict_filename=$cif_dict_filename"
+echo nsis flag is $makensis_flag
+
 # wincoot installer exe filename
-wincoot_exe=WinCoot-${wincoot_version}.exe
+wincoot_exe=WinCoot-${wincoot_version}${installer_flavour}.exe
+if [ "$debug_mode_installer" == "1" ] ; then
+   # same name as the .nsi gives a DEBUG installer (version + flavour + -debug), so it cannot replace a real one
+   wincoot_exe=WinCoot-${wincoot_version}${installer_flavour}-debug.exe
+fi
 echo wincoot_exe is $wincoot_exe 
 wincoot_exe_pub=${PUBLIC_BINARY_DIR}/${wincoot_exe}
 
@@ -349,20 +577,7 @@ if [ "$coot_test_status" = "1" ] ; then
    cp $LOCAL_HTML_LOGS/gtk2-test-status $PUBLIC_HTML_LOGS/gtk2-test-status
    build_installer=1
    echo python test failed, so not building installer
-else
-   # passed python test, but passed guile&python test?
- if [ $make_guile != 0 ] ; then 
-   cp $LOCAL_HTML_LOGS/gtk2-test-status $PUBLIC_HTML_LOGS/gtk2-test-status
-   diff ${PUBLIC_HTML_LOGS}/gtk2-test-status ${PUBLIC_HTML_LOGS}/gtk2-guile-test-status 
-   test_diff=$?
-   if [ "$test_diff" = "1" ] ; then
-      # test results differ, i.e. guile&python build test failed
-      # dont build installer
-      echo fail-test       > $PUBLIC_HTML_LOGS/gtk2-test-status
-      echo 'python test on python&guile build failed, so not building installer'
-      build_installer=1
-   fi
- fi
+   [ "$exit_code" = 0 ] && exit_code=5
 fi
 
 # run the installer
@@ -374,11 +589,6 @@ if [ "$build_installer" = "0" ] ; then
    wget -N -P ${HOME}/autobuild/extras http://www2.mrc-lmb.cam.ac.uk/personal/pemsley/coot/web/docs/crib-sheet.pdf
    wget -N -P ${HOME}/autobuild/extras http://www2.mrc-lmb.cam.ac.uk/personal/pemsley/coot/web/tutorial/tutorial.pdf
    wget -N -P ${HOME}/autobuild/extras http://www2.mrc-lmb.cam.ac.uk/personal/pemsley/coot/web/tutorial/tutorial-2.pdf
-   # and download the bat run files
-   # actually these come from the git repository now
-#   wget -N -P ${HOME}/autobuild/extras http://www.ysbl.york.ac.uk/~lohkamp/software/extras/runwincoot.bat
-#   wget -N -P ${HOME}/autobuild/extras http://www.ysbl.york.ac.uk/~lohkamp/software/extras/runwincoot_ccp4.bat
-#   wget -N -P ${HOME}/autobuild/extras http://www.ysbl.york.ac.uk/~lohkamp/software/extras/runwincoot_ccp4_vista.bat
    # But should get the icons e.g.
    wget -N -P ${HOME}/autobuild/extras http://bernhardcl.github.io/coot/software/extras/coot-icon.ico
    wget -N -P ${HOME}/autobuild/extras http://bernhardcl.github.io/coot/software/extras/rama_all.ico
@@ -405,7 +615,7 @@ if [ "$build_installer" = "0" ] ; then
    "$makensis" //V4 ${makensis_flag} ${src_dir} $wincoot_installer_script
    nsis_status=$?
    if [ "$nsis_status" = "0" ] ; then
-       if [ -e /z/make_stable_build ] ; then
+       if [ -e /z/make_stable_build ] && [ "$debug_mode_installer" != "1" ] ; then
           # clean up since we managed
            rm /z/make_stable_build
        fi
@@ -415,19 +625,28 @@ if [ "$build_installer" = "0" ] ; then
        echo make md5sum from ${BINARY_DIR}/${wincoot_exe} to ${BINARY_DIR}/${wincoot_exe}.md5sum
        md5sum ${BINARY_DIR}/${wincoot_exe} > ${BINARY_DIR}/${wincoot_exe}.md5sum
        /bin/ls -l ${BINARY_DIR}/${wincoot_exe}>> ${BINARY_DIR}/${wincoot_exe}.md5sum
-       # now update the binary_type_latest stuff 
-       echo write wincoot_version WinCoot-${wincoot_version} to file ${BINARY_DIR}/${binary_type_latest}
-       echo WinCoot-$wincoot_version > ${BINARY_DIR}/$binary_type_latest
-       # finally copy files and update the build-status
-       echo copy files from ${BINARY_DIR} to ${PUBLIC_BINARY_DIR}
-       cp ${BINARY_DIR}/${wincoot_exe} ${PUBLIC_BINARY_DIR}/
-       cp ${BINARY_DIR}/${wincoot_exe}.md5sum ${PUBLIC_BINARY_DIR}/
-       cp ${BINARY_DIR}/${binary_type_latest} ${PUBLIC_BINARY_DIR}/
+       if [ "$debug_mode_installer" != "1" ] ; then
+         # now update the binary_type_latest stuff (only if there is a pointer file name)
+         if [ -n "$binary_type_latest" ] ; then
+            echo write ${wincoot_exe%.exe} to file ${BINARY_DIR}/${binary_type_latest}
+            echo ${wincoot_exe%.exe} > ${BINARY_DIR}/$binary_type_latest
+         else
+            echo no binary_type_latest given - not writing a latest pointer
+         fi
+         # finally copy files and update the build-status
+         echo copy files from ${BINARY_DIR} to ${PUBLIC_BINARY_DIR}
+         cp ${BINARY_DIR}/${wincoot_exe} ${PUBLIC_BINARY_DIR}/
+         cp ${BINARY_DIR}/${wincoot_exe}.md5sum ${PUBLIC_BINARY_DIR}/
+         [ -n "$binary_type_latest" ] && cp ${BINARY_DIR}/${binary_type_latest} ${PUBLIC_BINARY_DIR}/
+       else
+          echo debug installer ${BINARY_DIR}/${wincoot_exe} - not published, ${binary_type_latest} not updated
+       fi
        cp $LOCAL_HTML_LOGS/gtk2-build-status $PUBLIC_HTML_LOGS/gtk2-build-status
        
    else
        echo Installer script failed! No windows installer made!
        echo fail-installer > $PUBLIC_HTML_LOGS/gtk2-build-status
+       [ "$exit_code" = 0 ] && exit_code=6
    fi
 else
    if [ "$build_installer" = "999" ] ; then
@@ -445,6 +664,10 @@ else
    fi
 fi
 
+# exit code for the caller (see the usage text): 0 installer made or up to date, 4 build failed,
+# 5 tests failed, 6 makensis failed. This ends the logged subshell, its code is picked up below.
+exit $exit_code
+
 # finally chmod of public dirs (not all necessary I think)
 # not really working on msys right now
 #chmod 755 /z/build-logs/MINGW32_NT-6.1-sarabellum
@@ -453,6 +676,8 @@ fi
 #chmod 744 /z/software/binaries/stable/*
 #chmod 755 /z/build-logs/MINGW32_NT-6.1-sarabellum/*
 #chmod 744 /z/build-logs/MINGW32_NT-6.1-sarabellum/*/*
-) 2>&1 > $HOME/20-wincoot-autobuild-all.txt
-cp ${HOME}/20-wincoot-autobuild-all.txt ${PUBLIC_HTML_LOGS}
+) > $HOME/20-wincoot-autobuild-all.txt 2>&1
+build_rc=$?
+cp ${HOME}/20-wincoot-autobuild-all.txt ${PUBLIC_HTML_LOGS} || echo "WARNING: could not copy the log to ${PUBLIC_HTML_LOGS}" >&2
+exit $build_rc
 

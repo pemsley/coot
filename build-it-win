@@ -302,6 +302,13 @@ fi
 # Fairly fundamental.
 #
 OS=`uname`
+# uname says MINGW64_NT-<version>-<build> in all mingw64/ucrt64/clang64/clangarm64 shells, so there the
+# environment comes from $MSYSTEM, and the Windows build number is dropped (as in wincoot-autobuild-all).
+case "$MSYSTEM" in
+  MINGW64|UCRT64|CLANG64|CLANGARM64) OS=${MSYSTEM}_NT-${OS#*_NT-} ; OS=${OS%-*} ;;
+esac
+# the GTK system the install trees are named after (...-gtk4). For an old gtk2 tree: gtk_version=2 in the environment.
+gtk_version=${gtk_version:=4}
 HOST=`hostname`
 HOST=`echo $HOSTNAME | tr '[A-Z]' '[a-z]'`
 
@@ -1271,7 +1278,7 @@ if test "$build_coot_prerelease" = 1 ; then
       build_coot_prerelease=1  # belt and braces
       coot_prerelease_exists=1
       # tinker with coot_prefix, it is generic_prefix with pre-release added to prefix dir
-      coot_prefix="--prefix=${AUTOBUILD_INSTALLED}-pre-release-gtk2${build_type} ${config_extras:-}"
+      coot_prefix="--prefix=${AUTOBUILD_INSTALLED}-pre-release-gtk${gtk_version}${build_type} ${config_extras:-}"
       coot_source_tar_file=${pre_release_server_dir}$coot_version_pre.tar.gz
       echo DEBUG:: set coot_source_tar_file to $coot_source_tar_file
       coot_version=`echo $coot_version_pre | sed s/\.tar.gz//`
@@ -1332,18 +1339,18 @@ echo coot_version $coot_version
 #
 if [ "$build_coot_prerelease" = 1 ] ; then 
     if [ "$coot_prerelease_exists" = 1 ] ; then 
-      generic_prefix="--prefix=${AUTOBUILD_INSTALLED}-pre-release-gtk2${build_type} ${config_extras:-}"
-      install_top_dir=${AUTOBUILD_INSTALLED}-pre-release-gtk2${build_type}
+      generic_prefix="--prefix=${AUTOBUILD_INSTALLED}-pre-release-gtk${gtk_version}${build_type} ${config_extras:-}"
+      install_top_dir=${AUTOBUILD_INSTALLED}-pre-release-gtk${gtk_version}${build_type}
     else 
       # don't use pre-release
-      generic_prefix="--prefix=${AUTOBUILD_INSTALLED}-gtk2${build_type} ${config_extras:-}"
+      generic_prefix="--prefix=${AUTOBUILD_INSTALLED}-gtk${gtk_version}${build_type} ${config_extras:-}"
       coot_prefix="$generic_prefix"
-      install_top_dir=${AUTOBUILD_INSTALLED}-gtk2${build_type}
+      install_top_dir=${AUTOBUILD_INSTALLED}-gtk${gtk_version}${build_type}
     fi
 else 
    # not pre-release
-   generic_prefix="--prefix=${AUTOBUILD_INSTALLED}-gtk2${build_type} ${config_extras:-}"
-   install_top_dir=${AUTOBUILD_INSTALLED}-gtk2${build_type}
+   generic_prefix="--prefix=${AUTOBUILD_INSTALLED}-gtk${gtk_version}${build_type} ${config_extras:-}"
+   install_top_dir=${AUTOBUILD_INSTALLED}-gtk${gtk_version}${build_type}
    coot_prefix="$generic_prefix"
 fi
 # we shall include python here too
@@ -2244,6 +2251,7 @@ fi
 if test -n "$build_ccp4c" ; then 
     echo BUILDING: libccp4
     libccp4_version=6.5.1
+    libccp4_version=8.0.0
     # ${WGET} http://www.ysbl.york.ac.uk/~emsley/software/extras/libccp4c-5.0.2-ysbl-2.tar.gz
     # ${WGET} http://www.ysbl.york.ac.uk/~emsley/software/extras/libccp4c-5.0.2-ysbl-3.tar.gz
     #${WGET} http://www.ysbl.york.ac.uk/~emsley/software/extras/martyn-extras.tar.gz
@@ -2297,15 +2305,13 @@ mmdb_version=2.0.5
 mmdb_version=2.0.11
 mmdb_version=2.0.16
 mmdb_version=2.0.19
-mmdb_version=2.0.20
 mmdb_version=2.0.22
 mmdb_version=2.0.24
 #mmdb_server_dir=ftp://ftp.ccp4.ac.uk/opensource
-mmdb_server_dir=$win_extras_place
 mmdb_server_dir=$extras_place
 echo ${WGET} $mmdb_server_dir/mmdb2-$mmdb_version.tar.gz
 ${WGET} $mmdb_server_dir/mmdb2-$mmdb_version.tar.gz
-${WGET} $win_extras_place/mmdb_io_file.cpp.patch
+#${WGET} $win_extras_place/mmdb_io_file.cpp.patch
 
 (
 date
@@ -2313,7 +2319,7 @@ gzip -dc ${AUTOBUILD_SOURCES}/mmdb2-$mmdb_version.tar.gz | tar xf -
 echo gzip -dc ${AUTOBUILD_SOURCES}/mmdb2-$mmdb_version.tar.gz
 cd  mmdb2-$mmdb_version
 pwd
-patch -p0 <${AUTOBUIILD_SOURCES}/mmdb_io_file.cpp.patch
+#patch -p0 <${AUTOBUIILD_SOURCES}/mmdb_io_file.cpp.patch
 ./configure $generic_prefix $shared_static_flag
 $MAKE
 $MAKE install
@@ -2368,18 +2374,18 @@ pwd
 gzip -dc ${AUTOBUILD_SOURCES}/fftw-2.1.5.tar.gz | tar xf -
 #gzip -dc ${AUTOBUILD_SOURCES}/fftw-configure-stuff.tar.gz | tar xf -
 # FIXME:: needs some post-processing for dlls
+export WANT_AUTOMAKE=latest
 cd fftw-2.1.5
-if [ $build_shared = 1 ] ; then
-  ./bootstrap.sh
-  libtoolize -c -f
-fi
+autoreconf -vfi
+automake --add-missing
 ./configure $generic_prefix $shared_static_flag --enable-float
 if [ $build_shared = 1 ] ; then
   ${AUTOBUILD_SOURCES}/fix_shared_makefiles.sh
-  patch -p0 <${AUTOBUILD_SOURCES}/fftw-2.1.5_shared.patch
+  patch -p0 <${AUTOBUILD_SOURCES}/fftw-2.1.5_shared2.patch
 fi
 $MAKE
 $MAKE install
+unset WANT_AUTOMAKE
 )  > $HOSTLOGDIR/03-fftw.txt 2>&1
 else
     echo not building fftw:
@@ -2427,6 +2433,9 @@ if test -n "$build_clipper" ; then
     # ${WGET} $extras_place/clipper-$clipper_version.tar.gz
     #${WGET} ftp://ftp.ccp4.ac.uk/opensource/clipper-$clipper_version.tar.gz
     ${WGET} $win_extras_place/clipper-$clipper_version.tar.gz
+    ${WGET} $win_extras_place/clipper_win64.patch
+
+    ${WGET} $extras_place/clipper-configure-2.patch
 
     (
     gzip -dc ${AUTOBUILD_SOURCES}/clipper-$clipper_version.tar.gz | tar xf -
@@ -2439,22 +2448,24 @@ if test -n "$build_clipper" ; then
     # patch the hkl_data.h header
     # needs testing
     # sed -ibackup -e 's/int i = 0; i < list.size(); i++/unsigned int i = 0; i < list.size(); i++/' clipper/core/hkl_data.h
-    
-    # make clipper
+
+    # --- make clipper
+
+    # patch clipper
+
+    # fix the linking to the wrong libfftw
+    echo patching clipper with ${AUTOBUILD_SOURCES}/clipper-configure-2.patch
+    patch -p0 < ${AUTOBUILD_SOURCES}/clipper-configure-2.patch
+
+    patch -p0 < ${AUTOBUILD_SOURCES}/clipper_win64.patch
+
     echo . ------------------------------------------------------------------------------
     echo . "         clipper                                                            "
     echo . ------------------------------------------------------------------------------
-    # BL says:: FIXME
-    # do we still need the patch?
     export     CPPFLAGS=-I$install_top_dir/include
-    export      LDFLAGS="-Wl,--large-address-aware -L$install_top_dir/lib"
+    export      LDFLAGS="-L$install_top_dir/lib"
     echo CPPFLAGS $CPPFLAGS
     echo LDFLAGS  $LDFLAGS
-
-    #patch -p0 < ${AUTOBUILD_SOURCES}/clipper_win32.patch
-    #patch -p0 < ${AUTOBUILD_SOURCES}/clipper-2.1.thread.patch
-    # patch the hkl_data.h header
-#    sed -ibackup -e 's/int i = 0; i < list.size(); i++/unsigned int i = 0; i < list.size(); i++/' clipper/core/hkl_data.h
 
     ./configure --prefix=$install_top_dir \
 	--enable-mmdb=$install_top_dir    \
@@ -2497,6 +2508,43 @@ if test -n "$build_clipper" ; then
 
 else 
     echo not building clipper:
+fi
+
+###############################################################################
+# GEMMI is frequently updated and uses git not releases - so always install it.
+###############################################################################
+
+if true ; then
+      echo BUILDING gemmi from git repo \(and installing GEMMI\)
+      (
+          save_dir=$(pwd)
+          cd $start_dir
+          if [ -e gemmi ] ; then
+              cd gemmi
+              git fetch
+              git merge
+              cd -
+          else
+              git clone https://github.com/project-gemmi/gemmi.git
+          fi
+          # cd gemmi/include
+          # note to self: fix this for Darwin - which has a crippled cp
+          # cp -a -r gemmi $install_top_dir/include
+          # cd -
+          # cd $save_dir
+          if [ -d build-gemmi ] ; then
+              :
+          else
+              mkdir build-gemmi
+          fi
+          cd build-gemmi
+          pwd
+          # add -DUSE_PYTHON=1 here at some stage.
+          cmake -DCMAKE_INSTALL_PREFIX=$install_top_dir -DBUILD_SHARED_LIBS=ON -G "MSYS Makefiles"../gemmi
+          if $MAKE ; then
+              make install
+          fi
+      ) > $HOSTLOGDIR/27-gemmi.txt 2>&1
 fi
 
 
@@ -3344,7 +3392,7 @@ if [ $build_enhanced_ligand = 1 ] ; then
 
     if test -n "$build_rdkit" ; then
         echo BUILDING rdkit:
-        rdkit_version=2018_03_2
+        rdkit_version=2023_03_2
         ${WGET} https://github.com/rdkit/rdkit/archive/Release_${rdkit_version}.tar.gz
         # ${WGET} ${win_extras_place}/rdkit_strtok.patch
         (
@@ -3366,14 +3414,16 @@ if [ $build_enhanced_ligand = 1 ] ; then
                   -DRDK_TEST_MMFF_COMPLIANCE=OFF \
                   -DRDK_BUILD_CPP_TESTS=OFF \
                   -DRDK_BUILD_THREADSAFE_SSS=ON \
-                  -DMSVC_RUNTIME_DLL=C:/WINDOWS/System32 \
                   -DRDK_USE_BOOST_SERIALIZATION=OFF \
                   -DBoost_USE_DEBUG_LIBS=OFF \
                   -DBoost_USE_RELEASE_LIBS=ON \
+                  -DBoost_USE_STATIC_LIBS=OFF \
+                  -DBoost_USE_STATIC_RUNTIME=OFF \
                   -DRDK_INSTALL_INTREE=OFF \
                   -DBUILD_SHARED_LIBS=ON \
                   -DRDK_INSTALL_STATIC_LIBS=OFF \
                   -DRDK_BUILD_CAIRO_SUPPORT=ON \
+                  -DRDK_BUILD_MAEPARSER_SUPPORT=OFF\
                   -DCMAKE_INSTALL_PREFIX=$install_top_dir ..
             $MAKE
             $MAKE install
@@ -3871,12 +3921,13 @@ if test -n "$build_glob" ; then
    pwd
    bzip2 -cd ${AUTOBULD_SOURCES}/glob-1.0.tar.bz2 | tar xf -
    cd glob-1.0
-   ./configure $generic_prefix
+   # for large file and 64 bit support
+   CFLAGS="-g -O2 -D_LARGEFILE64_SOURCE -D_FILE_OFFSET_BITS=64" ./configure $generic_prefix
    make
    cp glob.h $install_top_dir/include
    cp libglob.a $install_top_dir/lib
    if [ $build_shared = 1 ] ; then
-     g++ -shared -o libglob.dll glob.o fnmatch.o -Wl,--out-implib,libglob.dll.a
+     g++ -shared -D_LARGEFILE64_SOURCE -D_FILE_OFFSET_BITS=64 -o libglob.dll glob.o fnmatch.o -Wl,--out-implib,libglob.dll.a
      cp libglob.dll $install_top_dir/bin
      cp libglob.dll.a $install_top_dir/lib
    fi
