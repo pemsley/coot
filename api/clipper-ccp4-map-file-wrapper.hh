@@ -40,5 +40,7 @@ public:
 	 return false;
       }
    }
+   // the grid points the file's data covers (after open_read()), in u, v, w
+   clipper::Grid_range grid_range() const { return grid_map_; }
 };
 

@@ -53,12 +53,19 @@ namespace coot {
       // inf check_only is true, then just read the header, check that it is sane
       // and return that status (don't touch the xmap). Otherwise, fill the xmap.
       //
+      // If data_range_p is given, it is set to the grid points that the file's data covers (from
+      // its NCSTART, NRSTART, NSSTART and NC, NR, NS, in the xmap's u, v, w), when the xmap is filled.
+      // An EM map's data need not start at 0 (EMD-5524: 288 points from -144 on each axis), and
+      // the xmap, being periodic, cannot say where it did.
+      //
       slurp_map_result_t slurp_fill_xmap_from_map_file(const std::string &file_name,
                                                        clipper::Xmap<float> *xmap_p,
-                                                       bool check_only=false);
+                                                       bool check_only=false,
+                                                       clipper::Grid_range *data_range_p=nullptr);
 
       slurp_map_result_t slurp_parse_xmap_data(char *data, clipper::Xmap<float> *xmap_p,
-                                               bool check_only=false);
+                                               bool check_only=false,
+                                               clipper::Grid_range *data_range_p=nullptr);
 
    }
 

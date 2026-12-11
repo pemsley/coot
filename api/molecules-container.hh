@@ -2043,6 +2043,16 @@ public:
    //! @return 1 on a successful write, return 0 on failure.
    int write_map(int imol, const std::string &file_name) const;
 
+   //! Get the grid points that the map file's data covered: an EM map's data need not start at
+   //! the cell's origin (EMD-5524: 288 points from -144 on each axis), which the map itself, being
+   //! periodic, cannot say.
+   //!
+   //! @param imol is the map molecule index
+   //!
+   //! @return the first and last grid points (u, v, w), 6 numbers, or an empty vector if the map
+   //! was not read from a file (and was not made from one that was).
+   std::vector<int> get_map_data_range(int imol) const;
+
    //! Get map mean
    //!
    //! @param imol is the map molecule index

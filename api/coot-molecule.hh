@@ -505,6 +505,13 @@ namespace coot {
       //! constructor
       molecule_t(const std::string &name_in, int mol_no_in, const clipper::Xmap<float> &xmap_in, bool is_em_map_flag)
          : name(name_in), xmap(xmap_in) {imol_no = mol_no_in; init(); is_em_map_cached_flag = is_em_map_flag; }
+      //! constructor for a map that was made from another map (`parent_map`) and covers the
+      //! same part of the same cell: it is an EM map if the parent is, and has the parent's data box.
+      molecule_t(const std::string &name_in, int mol_no_in, const clipper::Xmap<float> &xmap_in, const molecule_t &parent_map)
+         : name(name_in), xmap(xmap_in) {
+         imol_no = mol_no_in; init();
+         is_em_map_cached_flag = parent_map.is_EM_map();
+         copy_map_data_range_from(parent_map); }
       //! constructor
       explicit molecule_t(atom_selection_container_t asc, int imol_no_in, const std::string &name_in) : name(name_in), atom_sel(asc) {
          imol_no = imol_no_in;
@@ -1478,7 +1485,31 @@ namespace coot {
       float get_map_mean() const;
       // return -1.1 on not-a-map
       float get_map_rmsd_approx() const;
+      //! For an EM map whose data covered a range of the grid other than the cell from 0 (see
+      //! map_data_range), the file is written over that range, in X, Y, Z order and P1, so that it
+      //! comes back where it was. Otherwise the cell (the ASU) is written, as clipper writes it.
       int write_map(const std::string &file_name) const;
+
+      //! The box that the map file's data covered. The xmap is periodic and cannot say: an EM
+      //! map's data need not start at 0 (EMD-5524: 288 points from -144 on each axis). Set when
+      //! the map is read from a file, and passed on to maps made from this one (see the
+      //! constructor that takes the parent map). Contouring and write_map use it.
+      //!
+      //! It is kept in fractional coordinates - from the first grid point to one past the last,
+      //! as the cell is 0 to 1 - so that it is also right for a map on a different grid of the
+      //! same cell (a resampled map).
+      bool map_data_box_is_set = false;
+      clipper::Coord_frac map_data_box_min;
+      clipper::Coord_frac map_data_box_max;
+      //! Set the data box from the grid points (u, v, w) that the data covers on the grid `gs`
+      void set_map_data_range(const clipper::Grid_range &gr, const clipper::Grid_sampling &gs);
+      //! The grid points (u, v, w) that the data covers, on the grid of this map
+      //! @return first: is it set?
+      std::pair<bool, clipper::Grid_range> get_map_data_range() const;
+      void copy_map_data_range_from(const molecule_t &other) {
+         map_data_box_is_set = other.map_data_box_is_set;
+         map_data_box_min = other.map_data_box_min;
+         map_data_box_max = other.map_data_box_max; }
       void set_map_is_difference_map(bool flag);
       bool is_difference_map_p() const;
 

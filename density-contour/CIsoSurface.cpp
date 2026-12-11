@@ -858,11 +858,15 @@ CIsoSurface<T>::GenerateTriangles_from_Xmap(const clipper::Xmap<T>& crystal_map,
    //
 
 
+   // An EM map's data (em_frac_min to em_frac_max, by default the cell from 0): EM cells are
+   // rectangular, so each of x, y and z on its own.
+   double min_x=0, min_y=0, min_z=0;
    double max_x=0, max_y=0, max_z=0;
    if (is_em_map) {
-      max_x = crystal_map.cell().descr().a();
-      max_y = crystal_map.cell().descr().b();
-      max_z = crystal_map.cell().descr().c();
+      const clipper::Cell_descr &cd = crystal_map.cell().descr();
+      min_x = cd.a() * em_frac_min.u(); max_x = cd.a() * em_frac_max.u();
+      min_y = cd.b() * em_frac_min.v(); max_y = cd.b() * em_frac_max.v();
+      min_z = cd.c() * em_frac_min.w(); max_z = cd.c() * em_frac_max.w();
    }
 
    clipper::Coord_orth centre( centre_point.get_x(), centre_point.get_y(),
@@ -1022,9 +1026,9 @@ CIsoSurface<T>::GenerateTriangles_from_Xmap(const clipper::Xmap<T>& crystal_map,
 
       if (valid_co) {
          if (is_em_map) {
-            if (tri.mid_point.x() < 0) valid_co = false;
-            if (tri.mid_point.y() < 0) valid_co = false;
-            if (tri.mid_point.z() < 0) valid_co = false;
+            if (tri.mid_point.x() < min_x) valid_co = false;
+            if (tri.mid_point.y() < min_y) valid_co = false;
+            if (tri.mid_point.z() < min_z) valid_co = false;
             if (tri.mid_point.x() > max_x) valid_co = false;
             if (tri.mid_point.y() > max_y) valid_co = false;
             if (tri.mid_point.z() > max_z) valid_co = false;
@@ -1817,24 +1821,24 @@ CIsoSurface<T>::returnTriangles(const clipper::Xmap<T>& xmap,
       valid_co_3 = true;
 
       if (is_em_map) {
-         if (cf_1.u() > 1.0) valid_co_1 = false;
-         if (cf_1.v() > 1.0) valid_co_1 = false;
-         if (cf_1.w() > 1.0) valid_co_1 = false;
-         if (cf_1.u() < 0.0) valid_co_1 = false;
-         if (cf_1.v() < 0.0) valid_co_1 = false;
-         if (cf_1.w() < 0.0) valid_co_1 = false;
-         if (cf_2.u() > 1.0) valid_co_2 = false;
-         if (cf_2.v() > 1.0) valid_co_2 = false;
-         if (cf_2.w() > 1.0) valid_co_2 = false;
-         if (cf_2.u() < 0.0) valid_co_2 = false;
-         if (cf_2.v() < 0.0) valid_co_2 = false;
-         if (cf_2.w() < 0.0) valid_co_2 = false;
-         if (cf_3.u() > 1.0) valid_co_3 = false;
-         if (cf_3.v() > 1.0) valid_co_3 = false;
-         if (cf_3.w() > 1.0) valid_co_3 = false;
-         if (cf_3.u() < 0.0) valid_co_3 = false;
-         if (cf_3.v() < 0.0) valid_co_3 = false;
-         if (cf_3.w() < 0.0) valid_co_3 = false;
+         if (cf_1.u() > em_frac_max.u()) valid_co_1 = false;
+         if (cf_1.v() > em_frac_max.v()) valid_co_1 = false;
+         if (cf_1.w() > em_frac_max.w()) valid_co_1 = false;
+         if (cf_1.u() < em_frac_min.u()) valid_co_1 = false;
+         if (cf_1.v() < em_frac_min.v()) valid_co_1 = false;
+         if (cf_1.w() < em_frac_min.w()) valid_co_1 = false;
+         if (cf_2.u() > em_frac_max.u()) valid_co_2 = false;
+         if (cf_2.v() > em_frac_max.v()) valid_co_2 = false;
+         if (cf_2.w() > em_frac_max.w()) valid_co_2 = false;
+         if (cf_2.u() < em_frac_min.u()) valid_co_2 = false;
+         if (cf_2.v() < em_frac_min.v()) valid_co_2 = false;
+         if (cf_2.w() < em_frac_min.w()) valid_co_2 = false;
+         if (cf_3.u() > em_frac_max.u()) valid_co_3 = false;
+         if (cf_3.v() > em_frac_max.v()) valid_co_3 = false;
+         if (cf_3.w() > em_frac_max.w()) valid_co_3 = false;
+         if (cf_3.u() < em_frac_min.u()) valid_co_3 = false;
+         if (cf_3.v() < em_frac_min.v()) valid_co_3 = false;
+         if (cf_3.w() < em_frac_min.w()) valid_co_3 = false;
       }
 
       if ((co1_c-centre).amplitude_squared() > radius_sqd)

@@ -57,6 +57,15 @@ public:
 	CIsoSurface();
 	~CIsoSurface();
 
+	// For an EM map, the fractional box that its data covers: EM triangles whose middle (or,
+	// in returnTriangles(), vertex) is outside it are dropped. Unset, the cell from 0 to 1. An
+	// EM map's data need not start at the cell's origin (EMD-5524: 288 points from -144 on each
+	// axis), and the cell from 0 then cuts it into the cell's eight corners.
+	void set_em_data_frac_range(const clipper::Coord_frac &frac_min, const clipper::Coord_frac &frac_max) {
+	   em_frac_min = frac_min;
+	   em_frac_max = frac_max;
+	}
+
 	// Generates the isosurface from the scalar field contained in the
 	// buffer ptScalarField[].
 	void GenerateSurface(const T* ptScalarField, T tIsoLevel, unsigned int nCellsX, unsigned int nCellsY,  unsigned int nCellsZ, float fCellLengthX, float fCellLengthY, float fCellLengthZ);
@@ -142,6 +151,8 @@ public:
 	void check_max_min_vertices(void);
 
 protected:
+	clipper::Coord_frac em_frac_min = clipper::Coord_frac(0.0, 0.0, 0.0);
+	clipper::Coord_frac em_frac_max = clipper::Coord_frac(1.0, 1.0, 1.0);
 	// The number of vertices which make up the isosurface.
 	unsigned int m_nVertices;
 

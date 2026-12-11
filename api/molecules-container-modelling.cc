@@ -28,8 +28,8 @@ molecules_container_t::copy_molecule(int imol) {
       imol_new = molecules.size();
       std::string new_name = "copy-of-molecule-" + std::to_string(imol);
       const clipper::Xmap<float> &xmap = molecules[imol].xmap;
-      bool is_em = molecules[imol].is_EM_map();
-      molecules.push_back(coot::molecule_t(new_name, imol_new, xmap, is_em));
+      coot::molecule_t m(new_name, imol_new, xmap, molecules[imol]);
+      molecules.push_back(m);
    }
    return imol_new;
 }

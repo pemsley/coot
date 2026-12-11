@@ -799,6 +799,10 @@ NB_MODULE(coot_headless_api, m) {
          &molecules_container_t::get_lsq_matrix,
          nb::arg("imol_ref"), nb::arg("imol_mov"), nb::arg("summary_to_screen"),
          get_docstring_from_xml("get_lsq_matrix").c_str())
+    .def("get_map_data_range",
+         &molecules_container_t::get_map_data_range,
+         nb::arg("imol"),
+         get_docstring_from_xml("get_map_data_range").c_str())
     .def("get_map_contours_mesh",
          &molecules_container_t::get_map_contours_mesh,
          nb::arg("imol"), nb::arg("position_x"), nb::arg("position_y"), nb::arg("position_z"), nb::arg("radius"), nb::arg("contour_level"),
