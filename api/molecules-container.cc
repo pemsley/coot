@@ -64,6 +64,18 @@ molecules_container_t::~molecules_container_t() {
    standard_residues_asc.clear_up();
 }
 
+// It is the molecule that makes the backup (molecule_t::make_backup()), so the
+// state has to be passed on to the molecules: those that we have now, and, by
+// way of the default for new molecules, those that are made later.
+void
+molecules_container_t::set_make_backups(bool state) {
+
+   make_backups_flag = state;
+   coot::molecule_t::make_backups_default = state;
+   for (auto &m : molecules)
+      m.set_really_do_backups(state);
+}
+
 //! the one and only constructor
 // verbose is an optional arg, default true
 molecules_container_t::molecules_container_t(bool verbose) :
@@ -102,7 +114,9 @@ molecules_container_t::init() {
    read_standard_residues();
    interrupt_long_term_job = false;
    contouring_time = 0;
-   make_backups_flag = true;
+   // not set_make_backups(true): making a new container should not change
+   // the default for the molecules of another container.
+   make_backups_flag = coot::molecule_t::make_backups_default;
 
    // thread_pool.resize(8); // now in the constructor
 

@@ -454,15 +454,22 @@ public:
 
    //! Allow the user to disable/enable backups
    //!
+   //! With backups disabled, a modification of a model does not write a backup
+   //! file, and so `undo()` and `redo()` have nothing to work with.
+   //!
+   //! This applies to the molecules that have been read already and to those read
+   //! or made afterwards.
+   //!
    //! @param state is True to mean that it is enabled. The default is True.
-   void set_make_backups(bool state) { make_backups_flag = state; }
+   void set_make_backups(bool state);
 
    //! Get the state of the backups
    //!
    //! @return the backup-enabled state
    bool get_make_backups() const { return make_backups_flag; }
 
-   //! the backup-enable state (raw public if needed/preferred)
+   //! the backup-enable state. Use `set_make_backups()` to change it: setting
+   //! this directly does not change the backup state of the molecules.
    bool make_backups_flag;
 
    //! File name to string

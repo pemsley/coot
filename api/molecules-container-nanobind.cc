@@ -1419,6 +1419,9 @@ NB_MODULE(coot_headless_api, m) {
          &molecules_container_t::set_make_backups,
          nb::arg("state"),
          get_docstring_from_xml("set_make_backups").c_str())
+    .def("get_make_backups",
+         &molecules_container_t::get_make_backups,
+         get_docstring_from_xml("get_make_backups").c_str())
     .def("set_logging_file",
          &molecules_container_t::set_logging_file,
          nb::arg("file_name"),

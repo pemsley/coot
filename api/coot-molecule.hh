@@ -434,7 +434,7 @@ namespace coot {
          original_r_free_flags_p = nullptr;
          refmac_r_free_flag_sensible = false;
          use_bespoke_grey_colour_for_carbon_atoms = false;
-         really_do_backups = true;
+         really_do_backups = make_backups_default; // see molecules_container_t::set_make_backups()
          // Backup file names are built from this stub. Left as the default
          // "placeholder", every molecule wrote coot-backup/placeholder-<n>, so
          // molecules overwrote each other's backups and undo() could restore a
@@ -528,6 +528,11 @@ namespace coot {
       // --------------------- backups
 
       void set_really_do_backups(bool state) { really_do_backups = state; }
+
+      //! The backup state given to a molecule when it is made (default true).
+      //! Set by molecules_container_t::set_make_backups(). This is shared by
+      //! all molecules (and so by all molecules containers).
+      static bool make_backups_default;
 
       // ------------------------------- rsr utils
       // - add in the environment of this fragment molecule
