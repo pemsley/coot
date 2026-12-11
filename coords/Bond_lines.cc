@@ -7373,13 +7373,87 @@ Bond_lines_container::add_carbohydrate_bonds(const atom_selection_container_t &a
                                              int draw_hydrogens_flag,
                                              bool do_goodsell_colour_mode) {
 
-   bool gm = do_goodsell_colour_mode;
-   add_polymer_bonds_generic(asc, model_number, atom_colour_type, atom_colour_map_p, draw_hydrogens_flag, " O1 ", " C1 ", true, gm);
-   add_polymer_bonds_generic(asc, model_number, atom_colour_type, atom_colour_map_p, draw_hydrogens_flag, " O2 ", " C1 ", true, gm);
-   add_polymer_bonds_generic(asc, model_number, atom_colour_type, atom_colour_map_p, draw_hydrogens_flag, " O3 ", " C1 ", true, gm);
-   add_polymer_bonds_generic(asc, model_number, atom_colour_type, atom_colour_map_p, draw_hydrogens_flag, " O4 ", " C1 ", true, gm);
-   add_polymer_bonds_generic(asc, model_number, atom_colour_type, atom_colour_map_p, draw_hydrogens_flag, " O5 ", " C1 ", true, gm);
-   add_polymer_bonds_generic(asc, model_number, atom_colour_type, atom_colour_map_p, draw_hydrogens_flag, " O6 ", " C1 ", true, gm);
+   // Bond C1 of each residue to the glycosidic oxygen (one of O1..O6) of the
+   // residue before it in the chain.
+   //
+   // 20261130 Only the nearest of those oxygens is bonded (per alt conf of the
+   // oxygen), and only if it is within bond_dist_max. Previously each of O1..O6
+   // was bonded to C1 if it was within 3 A, which, in 1-4 linked chains, drew a
+   // spurious C1-O3 bond beside the real C1-O4 bond wherever O3 of the previous
+   // residue happened to be a little under 3 A from C1 (e.g. 6jpn chain B, where
+   // two of the four O3-C1 distances are 2.95 A).
+
+   const float bond_dist_max = 2.2; // a real C1-O glycosidic bond is ~1.43 A
+   const float dd_max = bond_dist_max * bond_dist_max;
+   const std::vector<std::string> o_names = {" O1 ", " O2 ", " O3 ", " O4 ", " O5 ", " O6 "};
+   int udd_user_defined_atom_colour_index_handle = asc.mol->GetUDDHandle(mmdb::UDR_ATOM, "user-defined-atom-colour-index");
+
+   for (int imod=1; imod<=asc.mol->GetNumberOfModels(); imod++) {
+      if (model_number != 0)
+         if (imod != model_number)
+            continue;
+      mmdb::Model *model_p = asc.mol->GetModel(imod);
+      if (! model_p) continue;
+      int n_chains = model_p->GetNumberOfChains();
+      for (int ichain=0; ichain<n_chains; ichain++) {
+         mmdb::Chain *chain_p = model_p->GetChain(ichain);
+         if (! chain_p) continue;
+         int nres = chain_p->GetNumberOfResidues();
+         for (int ires=0; ires<(nres-1); ires++) {
+            mmdb::Residue *residue_this_p = chain_p->GetResidue(ires);
+            mmdb::Residue *residue_next_p = chain_p->GetResidue(ires+1);
+            if (! residue_this_p) continue;
+            if (! residue_next_p) continue;
+            int n_this_res_atoms = residue_this_p->GetNumberOfAtoms();
+            int n_next_res_atoms = residue_next_p->GetNumberOfAtoms();
+            for (int jat=0; jat<n_next_res_atoms; jat++) {
+               mmdb::Atom *at_c1 = residue_next_p->GetAtom(jat);
+               if (! at_c1) continue;
+               if (at_c1->isTer()) continue;
+               if (std::string(at_c1->name) != " C1 ") continue;
+               std::string alt_conf_c1(at_c1->altLoc);
+               coot::Cartesian c1_pos(at_c1->x, at_c1->y, at_c1->z);
+
+               // nearest candidate oxygen for each alt conf of the oxygens
+               std::map<std::string, std::pair<mmdb::Atom *, float> > best_by_alt_conf;
+               for (int iat=0; iat<n_this_res_atoms; iat++) {
+                  mmdb::Atom *at_o = residue_this_p->GetAtom(iat);
+                  if (! at_o) continue;
+                  if (at_o->isTer()) continue;
+                  std::string o_name(at_o->name);
+                  if (std::find(o_names.begin(), o_names.end(), o_name) == o_names.end()) continue;
+                  std::string alt_conf_o(at_o->altLoc);
+                  if (! (alt_conf_o == alt_conf_c1 || alt_conf_o.empty() || alt_conf_c1.empty())) continue;
+                  coot::Cartesian o_pos(at_o->x, at_o->y, at_o->z);
+                  float dd = coot::Cartesian::lengthsq(o_pos, c1_pos);
+                  if (dd > dd_max) continue;
+                  auto it = best_by_alt_conf.find(alt_conf_o);
+                  if (it == best_by_alt_conf.end() || dd < it->second.second)
+                     best_by_alt_conf[alt_conf_o] = std::make_pair(at_o, dd);
+               }
+
+               for (const auto &item : best_by_alt_conf) {
+                  mmdb::Atom *at_o = item.second.first;
+                  int atom_index_1 = -1;
+                  int atom_index_2 = -1;
+                  int ierr_1 = at_o->GetUDData(asc.UDDAtomIndexHandle, atom_index_1);
+                  int ierr_2 = at_c1->GetUDData(asc.UDDAtomIndexHandle, atom_index_2);
+                  if (ierr_1 == mmdb::UDDATA_Ok && ierr_2 == mmdb::UDDATA_Ok) {
+                     coot::Cartesian o_pos(at_o->x, at_o->y, at_o->z);
+                     graphics_line_t::cylinder_class_t cc = graphics_line_t::SINGLE;
+                     add_half_bonds(o_pos, c1_pos,
+                                    at_o, at_c1,
+                                    cc, imod,
+                                    atom_index_1, atom_index_2,
+                                    atom_colour_type,
+                                    udd_user_defined_atom_colour_index_handle,
+                                    atom_colour_map_p, false, false);
+                  }
+               }
+            }
+         }
+      }
+   }
 
 }
 

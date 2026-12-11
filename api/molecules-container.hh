@@ -2899,7 +2899,9 @@ public:
    //! @param residue_cid is the residue selection CID e.g "//A/15" (residue 15 of chain A)
    //! @param new_residue_type is the 3-letter code of the new residue, e.g "CYS"
    //! @param imol_enc is the molecule index for the residue type/compound_id
-   void replace_residue(int imol, const std::string &residue_cid, const std::string &new_residue_type, int imol_enc);
+   //!
+   //! @return 1 on success, 0 on failure (e.g. no dictionary for the current or the new residue type)
+   int replace_residue(int imol, const std::string &residue_cid, const std::string &new_residue_type, int imol_enc);
 
    //! Replace a fragment
    //!
