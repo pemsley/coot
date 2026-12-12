@@ -25,6 +25,7 @@
  */
 
 #include <iostream>
+#include <algorithm>
 #include <gtk/gtk.h>
 
 #include "coords/Cartesian.hh"
@@ -2159,6 +2160,99 @@ void set_module_menubutton(GSimpleAction *simple_action, GtkWidget *menubutton) 
    g_simple_action_set_state(simple_action, g_variant_new_boolean(TRUE));
 }
 
+// Fill labels with the labels of the items of menu model (and of its sections and
+// submenus) that activate one of the given actions (the action names have the "app."
+// prefix).
+//
+void get_labels_of_menu_items_with_actions(GMenuModel *model,
+                                           const std::vector<std::string> &detailed_action_names,
+                                           std::vector<std::string> *labels) {
+
+   if (! model) return;
+
+   int n_items = g_menu_model_get_n_items(model);
+   for (int i=0; i<n_items; i++) {
+      gchar *action = nullptr;
+      gchar *label  = nullptr;
+      g_menu_model_get_item_attribute(model, i, G_MENU_ATTRIBUTE_ACTION, "s", &action);
+      g_menu_model_get_item_attribute(model, i, G_MENU_ATTRIBUTE_LABEL,  "s", &label);
+      if (action && label)
+         if (std::find(detailed_action_names.begin(), detailed_action_names.end(),
+                       std::string(action)) != detailed_action_names.end())
+            labels->push_back(label);
+      g_free(action);
+      g_free(label);
+      for (const char *link_name : {G_MENU_LINK_SECTION, G_MENU_LINK_SUBMENU}) {
+         GMenuModel *link = g_menu_model_get_item_link(model, i, link_name);
+         if (link) {
+            get_labels_of_menu_items_with_actions(link, detailed_action_names, labels);
+            g_object_unref(link);
+         }
+      }
+   }
+}
+
+// Set the tooltip of the menu items (in the widget tree of a popover menu) that have
+// one of the given labels.
+//
+// The items of a GMenuModel have no tooltips, so we find the buttons that the popover
+// menu made for them. Those buttons don't tell us their action - but they do have
+// their label as their "text" property.
+//
+void set_tooltip_for_menu_items_with_labels(GtkWidget *widget,
+                                            const std::vector<std::string> &labels,
+                                            const char *tooltip_text) {
+
+   if (! widget) return;
+
+   GParamSpec *pspec = g_object_class_find_property(G_OBJECT_GET_CLASS(widget), "text");
+   if (pspec && G_IS_PARAM_SPEC_STRING(pspec)) {
+      gchar *text = nullptr;
+      g_object_get(G_OBJECT(widget), "text", &text, nullptr);
+      if (text) {
+         if (std::find(labels.begin(), labels.end(), std::string(text)) != labels.end())
+            gtk_widget_set_tooltip_text(widget, tooltip_text); // null clears it
+         g_free(text);
+      }
+   }
+
+   for (GtkWidget *child = gtk_widget_get_first_child(widget);
+        child != nullptr;
+        child = gtk_widget_get_next_sibling(child))
+      set_tooltip_for_menu_items_with_labels(child, labels, tooltip_text);
+}
+
+// The acedrg menu items are greyed out (and have a tooltip that says why) if acedrg
+// is not in the path.
+//
+void set_sensitivity_of_acedrg_menu_items(GMenuModel *ccp4_menu_model, GtkWidget *ccp4_menu_popover) {
+
+   bool have_acedrg = false;
+   gchar *acedrg_path = g_find_program_in_path("acedrg");
+   if (acedrg_path) {
+      have_acedrg = true;
+      g_free(acedrg_path);
+   }
+
+   const std::vector<std::string> action_names = { "acedrg_link_interface_action",
+                                                   "run_acedrg_via_CCD_dictionary_download_action" };
+   std::vector<std::string> detailed_action_names;
+   GtkApplication *application = graphics_info_t::application;
+   for (const auto &action_name : action_names) {
+      detailed_action_names.push_back("app." + action_name);
+      if (application) {
+         GAction *a = g_action_map_lookup_action(G_ACTION_MAP(application), action_name.c_str());
+         if (a)
+            g_simple_action_set_enabled(G_SIMPLE_ACTION(a), have_acedrg);
+      }
+   }
+
+   std::vector<std::string> labels;
+   get_labels_of_menu_items_with_actions(ccp4_menu_model, detailed_action_names, &labels);
+   const char *tooltip_text = have_acedrg ? nullptr : "acedrg is not in the path";
+   set_tooltip_for_menu_items_with_labels(ccp4_menu_popover, labels, tooltip_text);
+}
+
 void add_ccp4_module_action(GSimpleAction *simple_action,
                             G_GNUC_UNUSED GVariant *parameter,
                             G_GNUC_UNUSED gpointer user_data) {
@@ -2193,6 +2287,10 @@ void add_ccp4_module_action(GSimpleAction *simple_action,
    GMenuModel *model = G_MENU_MODEL(menu);
    GtkWidget *popover = gtk_popover_menu_new_from_model(model);
    gtk_menu_button_set_popover(GTK_MENU_BUTTON(ccp4_menubutton), popover);
+
+   // the path doesn't change while Coot is running, so checking for acedrg here
+   // (when the menu is made) is enough
+   set_sensitivity_of_acedrg_menu_items(model, popover);
 
    set_module_menubutton(simple_action, ccp4_menubutton);
    graphics_info_t::graphics_grab_focus();
