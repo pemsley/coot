@@ -32,6 +32,8 @@
 #include <thread>
 #include <future>
 #endif
+#include <set>
+#include <algorithm>
 
 #include "utils/coot-utils.hh"
 #include "atom-overlaps.hh"
@@ -1276,6 +1278,31 @@ coot::atom_overlaps_container_t::is_inside_another_ligand_atom(int idx,
 }
 
 
+// The (non-TER) atoms of the given residues (each residue once), in atom-index order - the
+// atoms, and the order, of an atom selection of those residues, without a pass over the
+// whole molecule.
+static std::vector<mmdb::Atom *>
+get_neighbour_atoms(const std::vector<mmdb::Residue *> &residues) {
+
+   std::vector<mmdb::Atom *> v;
+   std::set<mmdb::Residue *> done;
+   for (mmdb::Residue *residue_p : residues) {
+      if (! residue_p) continue;
+      if (! done.insert(residue_p).second) continue;
+      mmdb::Atom **residue_atoms = 0;
+      int n_residue_atoms = 0;
+      residue_p->GetAtomTable(residue_atoms, n_residue_atoms);
+      for (int iat=0; iat<n_residue_atoms; iat++) {
+         mmdb::Atom *at = residue_atoms[iat];
+         if (! at) continue;
+         if (at->isTer()) continue;
+         v.push_back(at);
+      }
+   }
+   std::sort(v.begin(), v.end(), [] (mmdb::Atom *a, mmdb::Atom *b) { return a->GetIndex() < b->GetIndex(); });
+   return v;
+}
+
 coot::atom_overlaps_dots_container_t
 coot::atom_overlaps_container_t::contact_dots_for_ligand(double dot_density_in, // or residue
                                                          mmdb::Atom *only_this_atom) {
@@ -1332,18 +1359,18 @@ coot::atom_overlaps_container_t::contact_dots_for_ligand(double dot_density_in, 
          id1_offset = iat_only;
       }
 
-      std::vector<residue_spec_t> env_residue_specs(neighbours.size());
-      for (unsigned int i=0; i<neighbours.size(); i++)
-         env_residue_specs[i] = residue_spec_t(neighbours[i]);
       add_residue_neighbour_index_to_neighbour_atoms();
 
-      int mask_mode = 0; // all atoms
-      int i_sel_hnd_env_atoms = specs_to_atom_selection(env_residue_specs, mol, mask_mode);
-
-      mmdb::Atom **env_residue_atoms = 0;
-      int n_env_residue_atoms = 0;
-      mol->GetSelIndex(i_sel_hnd_env_atoms, env_residue_atoms, n_env_residue_atoms);
-      setup_env_residue_atoms_radii(i_sel_hnd_env_atoms);
+      // The environment atoms are the atoms of the neighbour residues. These were found with
+      // an atom selection (specs_to_atom_selection()), but every SelectAtoms() runs over all
+      // the atoms of the molecule, so each call here was O(n_atoms) - and the hydroxyl spin
+      // search in reduce, which calls this 10 or 15 times for every OH, was O(n_atoms^2)
+      // (minutes for adding hydrogens to 5fjj). Take them from the residues instead, in
+      // atom-index order, which is the order that GetSelIndex() gave.
+      std::vector<mmdb::Atom *> env_residue_atoms_vec = get_neighbour_atoms(neighbours);
+      mmdb::Atom **env_residue_atoms = env_residue_atoms_vec.data();
+      int n_env_residue_atoms = env_residue_atoms_vec.size();
+      setup_env_residue_atoms_radii(env_residue_atoms, n_env_residue_atoms);
 
       mol->SeekContacts(contact_atoms, n_contact_atoms,
                         env_residue_atoms, n_env_residue_atoms,
@@ -1550,9 +1577,8 @@ coot::atom_overlaps_container_t::contact_dots_for_ligand(double dot_density_in, 
             }
          }
       }
-      // 20261107-PE these were leaked (one new selection per call)
+      // 20261107-PE this was leaked
       if (pscontact) delete [] pscontact;
-      mol->DeleteSelection(i_sel_hnd_env_atoms);
    }
    return ao;
 }
@@ -2529,13 +2555,22 @@ coot::atom_overlaps_container_t::setup_env_residue_atoms_radii(int i_sel_hnd_env
 
    if (! neighb_atom_radius.empty()) return;
 
+   mmdb::Atom **env_residue_atoms = 0;
+   int n_env_residue_atoms = 0;
+   mol->GetSelIndex(i_sel_hnd_env_atoms, env_residue_atoms, n_env_residue_atoms);
+   setup_env_residue_atoms_radii(env_residue_atoms, n_env_residue_atoms);
+}
+
+void
+coot::atom_overlaps_container_t::setup_env_residue_atoms_radii(mmdb::Atom **env_residue_atoms,
+                                                               int n_env_residue_atoms) {
+
+   if (! neighb_atom_radius.empty()) return;
+
    if (!have_dictionary) {
       std::cout << "setup_env_residue_atoms_radii() no dictionary " << std::endl;
    }
    double r = 1.5;
-   mmdb::Atom **env_residue_atoms = 0;
-   int n_env_residue_atoms;
-   mol->GetSelIndex(i_sel_hnd_env_atoms, env_residue_atoms, n_env_residue_atoms);
    neighb_atom_radius.resize(n_env_residue_atoms);
 
    if (false) {
@@ -2822,12 +2857,17 @@ coot::atom_overlaps_container_t::is_angle_related_via_link(mmdb::Atom *at_1,
    if (model_p_1) {
       int n_links = model_p_1->GetNumberOfLinks();
       if (n_links > 0) {
+         // as in is_linked(): test the residue numbers before making the link specs
+         const int res_no_1 = at_1->GetSeqNum();
+         const int res_no_2 = at_2->GetSeqNum();
+         atom_spec_t spec_1(at_1);
+         atom_spec_t spec_2(at_2);
          for (int i_link=1; i_link<=n_links; i_link++) {
             mmdb::Link *link = model_p_1->GetLink(i_link);
             if (link) {
+               if (link->seqNum1 != res_no_1 && link->seqNum1 != res_no_2 &&
+                   link->seqNum2 != res_no_1 && link->seqNum2 != res_no_2) continue;
                std::pair<atom_spec_t, atom_spec_t> linked_atoms = link_atoms(link, model_p_1);
-               atom_spec_t spec_1(at_1);
-               atom_spec_t spec_2(at_2);
 
                if (spec_1 == linked_atoms.first) {
                   // is spec_1/at_1 linked to an atom that is bonded to at_2?
@@ -2921,12 +2961,18 @@ coot::atom_overlaps_container_t::is_linked(mmdb::Atom *at_1,
    if (model_p_1) {
       int n_links = model_p_1->GetNumberOfLinks();
       if (n_links > 0) {
+         // this is called for every contact, and the link specs are expensive to make,
+         // so first test the residue numbers (atom_spec_t::operator==() needs those to match)
+         const int res_no_1 = at_1->GetSeqNum();
+         const int res_no_2 = at_2->GetSeqNum();
+         atom_spec_t spec_1(at_1);
+         atom_spec_t spec_2(at_2);
          for (int i_link=1; i_link<=n_links; i_link++) {
             mmdb::Link *link = model_p_1->GetLink(i_link);
             if (link) {
+               if (! ((link->seqNum1 == res_no_1 && link->seqNum2 == res_no_2) ||
+                      (link->seqNum1 == res_no_2 && link->seqNum2 == res_no_1))) continue;
                std::pair<atom_spec_t, atom_spec_t> atoms = link_atoms(link, model_p_1);
-               atom_spec_t spec_1(at_1);
-               atom_spec_t spec_2(at_2);
                if (spec_1 == atoms.first) {
                   if (spec_2 == atoms.second) {
                      status = true;

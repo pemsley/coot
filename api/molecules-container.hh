@@ -454,15 +454,22 @@ public:
 
    //! Allow the user to disable/enable backups
    //!
+   //! With backups disabled, a modification of a model does not write a backup
+   //! file, and so `undo()` and `redo()` have nothing to work with.
+   //!
+   //! This applies to the molecules that have been read already and to those read
+   //! or made afterwards.
+   //!
    //! @param state is True to mean that it is enabled. The default is True.
-   void set_make_backups(bool state) { make_backups_flag = state; }
+   void set_make_backups(bool state);
 
    //! Get the state of the backups
    //!
    //! @return the backup-enabled state
    bool get_make_backups() const { return make_backups_flag; }
 
-   //! the backup-enable state (raw public if needed/preferred)
+   //! the backup-enable state. Use `set_make_backups()` to change it: setting
+   //! this directly does not change the backup state of the molecules.
    bool make_backups_flag;
 
    //! File name to string
@@ -2036,6 +2043,16 @@ public:
    //! @return 1 on a successful write, return 0 on failure.
    int write_map(int imol, const std::string &file_name) const;
 
+   //! Get the grid points that the map file's data covered: an EM map's data need not start at
+   //! the cell's origin (EMD-5524: 288 points from -144 on each axis), which the map itself, being
+   //! periodic, cannot say.
+   //!
+   //! @param imol is the map molecule index
+   //!
+   //! @return the first and last grid points (u, v, w), 6 numbers, or an empty vector if the map
+   //! was not read from a file (and was not made from one that was).
+   std::vector<int> get_map_data_range(int imol) const;
+
    //! Get map mean
    //!
    //! @param imol is the map molecule index
@@ -2899,7 +2916,9 @@ public:
    //! @param residue_cid is the residue selection CID e.g "//A/15" (residue 15 of chain A)
    //! @param new_residue_type is the 3-letter code of the new residue, e.g "CYS"
    //! @param imol_enc is the molecule index for the residue type/compound_id
-   void replace_residue(int imol, const std::string &residue_cid, const std::string &new_residue_type, int imol_enc);
+   //!
+   //! @return 1 on success, 0 on failure (e.g. no dictionary for the current or the new residue type)
+   int replace_residue(int imol, const std::string &residue_cid, const std::string &new_residue_type, int imol_enc);
 
    //! Replace a fragment
    //!
@@ -4283,7 +4302,9 @@ public:
    //!
    //! set the maximum number of threads for both the thread pool and the vector of threads
    //!
-   //! @param n_threads is the number of threads
+   //! @param n_threads is the number of threads. 0 means "use the default": the number
+   //!        of threads is then taken from the `COOT_N_THREADS` environment variable or,
+   //!        if that is not set, from the system.
    void set_max_number_of_threads(unsigned int n_threads);
 
    //! Testing function

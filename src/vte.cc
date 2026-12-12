@@ -199,7 +199,7 @@ on_vte_code_received(gint fd, GIOCondition condition, gpointer user_data) {
                rc = execute_python_code_with_result_internal(code);
 
             json response;
-            response["stdout"] = rc.stdout;
+            response["stdout"] = rc.stdout_py;
             response["error"] = rc.error_message;
 
             if (rc.result && rc.result != Py_None) {
@@ -868,8 +868,8 @@ static void run_natural_language_command(const std::string &input) {
       }
    }
 
-   if (!rc.stdout.empty())
-      command_output_append(rc.stdout);
+   if (!rc.stdout_py.empty())
+      command_output_append(rc.stdout_py);
    if (!message.empty())
       command_output_append(message + "\n");
 }

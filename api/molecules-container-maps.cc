@@ -73,8 +73,10 @@ molecules_container_t::read_ccp4_map(const std::string &file_name, bool is_a_dif
       if (debug)
          std::cout << "::::: read_ccp4_map() m_em_status " << m_em_status << std::endl;
       clipper::Xmap<float> &xmap = m.xmap;
-      coot::util::slurp_map_result_t smr = coot::util::slurp_fill_xmap_from_map_file(file_name, &xmap, check_only);
+      clipper::Grid_range data_range;
+      coot::util::slurp_map_result_t smr = coot::util::slurp_fill_xmap_from_map_file(file_name, &xmap, check_only, &data_range);
       if (smr == coot::util::slurp_map_result_t::OK) {
+         m.set_map_data_range(data_range, m.xmap.grid_sampling()); // where the file's data was: the xmap is periodic
          molecules.push_back(m);
          imol = imol_in_hope;
       }
@@ -128,6 +130,7 @@ molecules_container_t::read_ccp4_map(const std::string &file_name, bool is_a_dif
                         is_em_map = 1;
                      coot::molecule_t m(name, imol_in_hope, is_em_map);
                      m.xmap = xmap;
+                     m.set_map_data_range(w_file.grid_range(), xmap.grid_sampling()); // where the file's data was
                      if (is_a_difference_map)
                         m.set_map_is_difference_map(true);
                      molecules.push_back(m); // oof.
@@ -413,7 +416,7 @@ molecules_container_t::average_map(const std::string &imol_maps_string, std::vec
          if (n_match == weights_and_maps.size()) {
             idx = weights_and_maps[0].first;
             std::string name = "Average map " + imol_maps_string;
-            bool is_em_map = molecules[idx].is_EM_map();
+            const int idx_first = idx; // the average is on the grid of the maps (they match)
             imol_new = molecules.size();
             std::vector<std::pair<clipper::Xmap<float>, float> > maps_and_weights(scales.size());
             // heavyweight stuff going on here
@@ -427,7 +430,7 @@ molecules_container_t::average_map(const std::string &imol_maps_string, std::vec
 			<< weights_and_maps[i].second << "\n";
 	    }
             clipper::Xmap<float> xmap_new = coot::util::average_map(maps_and_weights);
-            molecules.push_back(coot::molecule_t(name, imol_new, xmap_new, is_em_map));
+            molecules.push_back(coot::molecule_t(name, imol_new, xmap_new, molecules[idx_first]));
          }
       }
    }
@@ -646,10 +649,11 @@ molecules_container_t::make_power_scaled_map(int imol_ref, int imol_map_for_scal
       clipper::Xmap<float> &xmap_ref   = molecules[imol_ref].xmap;
       clipper::Xmap<float> &xmap_other = molecules[imol_map_for_scaling].xmap;
       clipper::Xmap<float> scaled = coot::util::power_scale(xmap_ref, xmap_other);
-      bool is_em_map = molecules[idx].is_EM_map();
+      // (this used molecules[idx], with idx being -1, for the EM state)
       int imol_new = molecules.size();
       std::string name = std::string("Copy of map ") + std::to_string(imol_map_for_scaling) + " scaled to " + std::to_string(imol_ref);
-      molecules.push_back(coot::molecule_t(name, imol_new, scaled, is_em_map));
+      coot::molecule_t m(name, imol_new, scaled, molecules[imol_map_for_scaling]);
+      molecules.push_back(m);
       idx = imol_new;
     }
   }
@@ -669,13 +673,13 @@ molecules_container_t::partition_map_by_chain(int imol_map, int imol_model) {
          std::vector<std::pair<std::string, clipper::Xmap<float> > > maps_info =
             coot::util::partition_map_by_chain(xmap, mol, &state_string);
          if (! maps_info.empty()) {
-            bool is_em_map = molecules[imol_map].is_EM_map();
             for (const auto &mi : maps_info) {
                std::string chain_id = mi.first;
                const clipper::Xmap<float> &xmap_new = mi.second;
                int imol_for_map = molecules.size();
                std::string label = "Partitioned map Chain " + chain_id;
-               molecules.push_back(coot::molecule_t(label, imol_for_map, xmap_new, is_em_map));
+               coot::molecule_t m(label, imol_for_map, xmap_new, molecules[imol_map]);
+               molecules.push_back(m);
                v.push_back(imol_for_map);
             }
          }
@@ -707,8 +711,8 @@ molecules_container_t::make_mask(int imol_map_ref, int imol_model, const std::st
 
          imol_map_new = molecules.size();
          std::string label = "Mask created by selection " + atom_selection_cid;
-         bool is_em_map = molecules[imol_map_ref].is_EM_map();
-         molecules.push_back(coot::molecule_t(label, imol_map_new, xmap_new, is_em_map));
+         coot::molecule_t m(label, imol_map_new, xmap_new, molecules[imol_map_ref]);
+         molecules.push_back(m);
       }
    }
    return imol_map_new;
@@ -728,8 +732,8 @@ molecules_container_t::mask_map_by_map(int imol_map, int imol_mask, float thresh
                                                                      threshold);
          imol_map_new = molecules.size();
          std::string label = "Map " + std::to_string(imol_map) + " masked by map " + std::to_string(imol_mask);
-         bool is_em_map = molecules[imol_map].is_EM_map();
-         molecules.push_back(coot::molecule_t(label, imol_map_new, xmap_new, is_em_map));
+         coot::molecule_t m(label, imol_map_new, xmap_new, molecules[imol_map]);
+         molecules.push_back(m);
       }
    }
    return imol_map_new;
@@ -812,8 +816,8 @@ molecules_container_t::dedust_map(int imol) {
       clipper::Xmap<float> new_map = coot::dedust(xmap, 0);
       imol_new = molecules.size();
       std::string name = "Dedusted map from " + molecules[imol].get_name();
-      bool is_em_map = molecules[imol].is_EM_map();
-      molecules.push_back(coot::molecule_t(name, imol_new, new_map, is_em_map));
+      coot::molecule_t m(name, imol_new, new_map, molecules[imol]);
+      molecules.push_back(m);
    }
    return imol_new;
 }

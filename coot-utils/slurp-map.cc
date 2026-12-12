@@ -83,7 +83,8 @@ coot::util::is_basic_em_map_file(const std::string &file_name) {
 coot::util::slurp_map_result_t
 coot::util::slurp_fill_xmap_from_map_file(const std::string &file_name,
                                           clipper::Xmap<float> *xmap_p,
-                                          bool check_only) { // default arg, false
+                                          bool check_only, // default arg, false
+                                          clipper::Grid_range *data_range_p) { // default arg, nullptr
 
    auto test_do_something = [] (std::basic_streambuf<char> *data) {
       bool debug = true;
@@ -103,7 +104,8 @@ coot::util::slurp_fill_xmap_from_map_file(const std::string &file_name,
 
    auto slurp_fill_xmap_from_gz_map_file = [] (const std::string &file_name,
                                                clipper::Xmap<float> *xmap_p,
-                                               bool check_only) {
+                                               bool check_only,
+                                               clipper::Grid_range *data_range_p) {
 
       slurp_map_result_t status = slurp_map_result_t::UNRESOLVED;
       struct stat s;
@@ -143,7 +145,7 @@ coot::util::slurp_fill_xmap_from_map_file(const std::string &file_name,
          }
          *((char *)buff.get() + read_pos) = 0;
          char *data = reinterpret_cast< char *>(buff.get());
-         status = slurp_parse_xmap_data(data, xmap_p, check_only); // fill xmap
+         status = slurp_parse_xmap_data(data, xmap_p, check_only, data_range_p); // fill xmap
          std::cout << "DEBUG:: slurp_parse_xmap_data() returned with status "
                    << int(status) << std::endl;
       }
@@ -160,7 +162,7 @@ coot::util::slurp_fill_xmap_from_map_file(const std::string &file_name,
       if (is_gzip) {
          // This can fail (at the moment) if the axes are not in X,Y,Z order.
          // Also, this returns false when there is PANDDA:: in the header.
-         status = slurp_fill_xmap_from_gz_map_file(file_name, xmap_p, check_only);
+         status = slurp_fill_xmap_from_gz_map_file(file_name, xmap_p, check_only, data_range_p);
       } else {
          struct stat s;
          int fstat = stat(file_name.c_str(), &s);
@@ -196,7 +198,7 @@ coot::util::slurp_fill_xmap_from_map_file(const std::string &file_name,
                if (st_size_2 == 1) {
                   // Happy Path
                   if (st_size > 1024) {
-                     status = slurp_parse_xmap_data(data, xmap_p, check_only); // fill xmap
+                     status = slurp_parse_xmap_data(data, xmap_p, check_only, data_range_p); // fill xmap
                   } else {
                      std::cout << "WARNING:: bad read " << file_name << std::endl;
                   }
@@ -227,7 +229,8 @@ coot::util::slurp_fill_xmap_from_map_file(const std::string &file_name,
 coot::util::slurp_map_result_t
 coot::util::slurp_parse_xmap_data(char *data,
                                   clipper::Xmap<float> *xmap_p,
-                                  bool check_only) {
+                                  bool check_only,
+                                  clipper::Grid_range *data_range_p) {
 
    bool debug = false;
    bool print_labels = true;
@@ -410,6 +413,17 @@ coot::util::slurp_parse_xmap_data(char *data,
    clipper::Coord_grid coord_grid_max(index_axis_order[0]-1, index_axis_order[1]-1, index_axis_order[2]-1);
 
    clipper::Grid_range gr(coord_grid_min, coord_grid_max);
+
+   if (data_range_p) {
+      // The grid points the data covers, in u, v, w: columns, rows and sections from their starts.
+      int starts_crs[3] = { nx_start, ny_start, nz_start };
+      int counts_crs[3] = { n_cols, n_rows, n_secs };
+      clipper::Coord_grid data_min(starts_crs[axis_order_xyz[0]], starts_crs[axis_order_xyz[1]], starts_crs[axis_order_xyz[2]]);
+      clipper::Coord_grid data_max(data_min.u() + counts_crs[axis_order_xyz[0]] - 1,
+                                   data_min.v() + counts_crs[axis_order_xyz[1]] - 1,
+                                   data_min.w() + counts_crs[axis_order_xyz[2]] - 1);
+      *data_range_p = clipper::Grid_range(data_min, data_max);
+   }
 
    clipper::Xmap<float>::Map_reference_coord i0 = clipper::Xmap<float>::Map_reference_coord(*xmap_p, gr.min());
    clipper::Coord_grid gr_max = gr.max();

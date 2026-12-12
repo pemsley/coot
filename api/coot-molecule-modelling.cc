@@ -20,7 +20,15 @@ coot::molecule_t::replace_residue(const std::string &residue_cid, const std::str
          std::pair<bool, dictionary_residue_restraints_t> rp_current = geom.get_monomer_restraints(current_residue_type, imol_enc);
          if (rp_current.first) {
             const auto &restraints_current_type = rp_current.second;
+            // As mutate(): a backup so that the change can be undone, and the atom selection
+            // made again afterwards, because mutate_by_overlap() deletes and adds atoms (the old
+            // selection would point at deleted atoms).
+            make_backup("replace_residue");
+            atom_sel.delete_atom_selection();
             status = util::mutate_by_overlap(residue_p, atom_sel.mol, restraints_current_type, restraints_new_type);
+            atom_sel.mol->PDBCleanup(mmdb::PDBCLEAN_SERIAL|mmdb::PDBCLEAN_INDEX);
+            atom_sel.mol->FinishStructEdit();
+            atom_sel = make_asc(atom_sel.mol);
          }
       }
    }
