@@ -374,7 +374,7 @@ coot::reduce::add_riding_hydrogens(double bl_aliph,
                if (residue_p) {
                   std::string res_name = residue_p->GetResName();
                   if (res_name == "HIS") {
-                     find_best_his_protonation_orientation(residue_p, imol);
+                     find_best_his_protonation_orientation(residue_p, imol, bl_amino);
                   }
                }
             }
@@ -595,11 +595,12 @@ coot::reduce::add_main_chain_H(mmdb::Residue *residue_p, mmdb::Residue *residue_
 
          std::vector<std::string> alt_confs = util::get_residue_alt_confs(residue_p);
          for (unsigned int i=0; i<alt_confs.size(); i++) {
-            mmdb::Atom *at_ca     = residue_p->GetAtom(" CA ", 0, alt_confs[i].c_str());
-            mmdb::Atom *at_n      = residue_p->GetAtom(" N  ", 0, alt_confs[i].c_str());
-            mmdb::Atom *at_c_prev = residue_prev_p->GetAtom(" C  ", 0, alt_confs[i].c_str());
-            mmdb::Atom *at_o_prev = residue_prev_p->GetAtom(" O  ", 0, alt_confs[i].c_str());
-            if (at_ca && at_n && at_c_prev && at_o_prev) {
+            bool is_own = false;
+            mmdb::Atom *at_ca     = get_atom_for_alt_conf(residue_p, " CA ", alt_confs[i], &is_own);
+            mmdb::Atom *at_n      = get_atom_for_alt_conf(residue_p, " N  ", alt_confs[i], &is_own);
+            mmdb::Atom *at_c_prev = get_atom_for_alt_conf(residue_prev_p, " C  ", alt_confs[i], &is_own);
+            mmdb::Atom *at_o_prev = get_atom_for_alt_conf(residue_prev_p, " O  ", alt_confs[i], &is_own);
+            if (at_ca && at_n && at_c_prev && at_o_prev && is_own) {
 
                clipper::Coord_orth at_c_pos  = co(at_c_prev);
                clipper::Coord_orth at_o_pos  = co(at_o_prev);
@@ -651,16 +652,41 @@ coot::reduce::add_main_chain_HA(mmdb::Residue *residue_p) {
    // PDBv3 FIXME
    std::vector<std::string> alt_confs = util::get_residue_alt_confs(residue_p);
    for (unsigned int i=0; i<alt_confs.size(); i++) {
-      mmdb::Atom *at_ca = residue_p->GetAtom(" CA ", 0, alt_confs[i].c_str());
-      mmdb::Atom *at_n1 = residue_p->GetAtom(" C  ", 0, alt_confs[i].c_str());
-      mmdb::Atom *at_n2 = residue_p->GetAtom(" N  ", 0, alt_confs[i].c_str());
-      mmdb::Atom *at_n3 = residue_p->GetAtom(" CB ", 0, alt_confs[i].c_str());
-      if (at_ca && at_n1 && at_n2 && at_n3) {
+      bool is_own = false;
+      mmdb::Atom *at_ca = get_atom_for_alt_conf(residue_p, " CA ", alt_confs[i], &is_own);
+      mmdb::Atom *at_n1 = get_atom_for_alt_conf(residue_p, " C  ", alt_confs[i], &is_own);
+      mmdb::Atom *at_n2 = get_atom_for_alt_conf(residue_p, " N  ", alt_confs[i], &is_own);
+      mmdb::Atom *at_n3 = get_atom_for_alt_conf(residue_p, " CB ", alt_confs[i], &is_own);
+      if (at_ca && at_n1 && at_n2 && at_n3 && is_own) {
          clipper::Coord_orth pos = position_by_tetrahedron(at_ca, at_n1, at_n2, at_n3, bl);
          mmdb::realtype bf = at_ca->tempFactor;
          add_hydrogen_atom(" HA ", pos, bf, alt_confs[i], residue_p);
       }
    }
+}
+
+// An atom of this alt conf - or, because an atom with a blank alt conf is shared
+// by every conformer, that atom when this alt conf has none of its own.
+//
+// *is_own_p is set true if the atom found really does carry alt_conf, and is
+// otherwise left alone - so the same flag can be passed to each atom of a group
+// and then tested: if no atom of the group carries alt_conf then the group is
+// common to all the conformers and is placed on the blank alt conf's pass.
+//
+mmdb::Atom *
+coot::reduce::get_atom_for_alt_conf(mmdb::Residue *residue_p,
+                                    const std::string &at_name,
+                                    const std::string &alt_conf,
+                                    bool *is_own_p) const {
+
+   if (! residue_p) return 0;
+   mmdb::Atom *at = residue_p->GetAtom(at_name.c_str(), 0, alt_conf.c_str());
+   if (at) {
+      if (is_own_p) *is_own_p = true;
+      return at;
+   }
+   if (alt_conf.empty()) return 0; // nothing to fall back to
+   return residue_p->GetAtom(at_name.c_str(), 0, "");
 }
 
 mmdb::Atom *
@@ -726,10 +752,11 @@ coot::reduce::add_methyl_Hs(const std::string &at_name_1,  // HB1 (for example)
       clipper::Coord_orth p23;
       bool have_1 = false;
       bool have_2 = false;
-      mmdb::Atom *at_1 = residue_p->GetAtom(torsion_1.at_name_1.c_str(), 0, alt_confs[i].c_str());
-      mmdb::Atom *at_2 = residue_p->GetAtom(torsion_1.at_name_2.c_str(), 0, alt_confs[i].c_str());
-      mmdb::Atom *at_3 = residue_p->GetAtom(torsion_1.at_name_3.c_str(), 0, alt_confs[i].c_str());
-      if (at_1 && at_2 && at_3) {
+      bool is_own = false;
+      mmdb::Atom *at_1 = get_atom_for_alt_conf(residue_p, torsion_1.at_name_1, alt_confs[i], &is_own);
+      mmdb::Atom *at_2 = get_atom_for_alt_conf(residue_p, torsion_1.at_name_2, alt_confs[i], &is_own);
+      mmdb::Atom *at_3 = get_atom_for_alt_conf(residue_p, torsion_1.at_name_3, alt_confs[i], &is_own);
+      if (at_1 && at_2 && at_3 && is_own) {
          have_1 = true;
          p11 = position_by_bond_length_angle_torsion(at_1, at_2, at_3,
                                                      torsion_1.bond_length,
@@ -744,10 +771,11 @@ coot::reduce::add_methyl_Hs(const std::string &at_name_1,  // HB1 (for example)
                                                      clipper::Util::d2rad(torsion_1.angle_deg),
                                                      clipper::Util::d2rad(torsion_1.torsion_deg - 120));
       }
-      at_1 = residue_p->GetAtom(torsion_2.at_name_1.c_str(), 0, alt_confs[i].c_str());
-      at_2 = residue_p->GetAtom(torsion_2.at_name_2.c_str(), 0, alt_confs[i].c_str());
-      at_3 = residue_p->GetAtom(torsion_2.at_name_3.c_str(), 0, alt_confs[i].c_str());
-      if (at_1 && at_2 && at_3) {
+      is_own = false;
+      at_1 = get_atom_for_alt_conf(residue_p, torsion_2.at_name_1, alt_confs[i], &is_own);
+      at_2 = get_atom_for_alt_conf(residue_p, torsion_2.at_name_2, alt_confs[i], &is_own);
+      at_3 = get_atom_for_alt_conf(residue_p, torsion_2.at_name_3, alt_confs[i], &is_own);
+      if (at_1 && at_2 && at_3 && is_own) {
          have_2 = true;
          p21 = position_by_bond_length_angle_torsion(at_1, at_2, at_3,
                                                      torsion_2.bond_length,
@@ -800,10 +828,11 @@ coot::reduce::add_methyl_Hs(const std::string &at_name_1,  // HB1 (for example)
       clipper::Coord_orth p12;
       clipper::Coord_orth p13;
       bool have_1 = false;
-      mmdb::Atom *at_1 = residue_p->GetAtom(torsion_1.at_name_1.c_str(), 0, alt_confs[i].c_str());
-      mmdb::Atom *at_2 = residue_p->GetAtom(torsion_1.at_name_2.c_str(), 0, alt_confs[i].c_str());
-      mmdb::Atom *at_3 = residue_p->GetAtom(torsion_1.at_name_3.c_str(), 0, alt_confs[i].c_str());
-      if (at_1 && at_2 && at_3) {
+      bool is_own = false;
+      mmdb::Atom *at_1 = get_atom_for_alt_conf(residue_p, torsion_1.at_name_1, alt_confs[i], &is_own);
+      mmdb::Atom *at_2 = get_atom_for_alt_conf(residue_p, torsion_1.at_name_2, alt_confs[i], &is_own);
+      mmdb::Atom *at_3 = get_atom_for_alt_conf(residue_p, torsion_1.at_name_3, alt_confs[i], &is_own);
+      if (at_1 && at_2 && at_3 && is_own) {
          have_1 = true;
          p11 = position_by_bond_length_angle_torsion(at_1, at_2, at_3,
                                                      torsion_1.bond_length,
@@ -856,10 +885,11 @@ coot::reduce::add_2_sp3_hydrogens(const std::string &H_at_name_1,
    std::vector<std::string> alt_confs = util::get_residue_alt_confs(residue_p);
    for (unsigned int i=0; i<alt_confs.size(); i++) {
 
-      mmdb::Atom *at_1 = residue_p->GetAtom(at_name_1.c_str(), 0, alt_confs[i].c_str());
-      mmdb::Atom *at_2 = residue_p->GetAtom(at_name_2.c_str(), 0, alt_confs[i].c_str());
-      mmdb::Atom *at_3 = residue_p->GetAtom(at_name_3.c_str(), 0, alt_confs[i].c_str());
-      if (at_1 && at_2 && at_3) {
+      bool is_own = false;
+      mmdb::Atom *at_1 = get_atom_for_alt_conf(residue_p, at_name_1, alt_confs[i], &is_own);
+      mmdb::Atom *at_2 = get_atom_for_alt_conf(residue_p, at_name_2, alt_confs[i], &is_own);
+      mmdb::Atom *at_3 = get_atom_for_alt_conf(residue_p, at_name_3, alt_confs[i], &is_own);
+      if (at_1 && at_2 && at_3 && is_own) {
          std::pair<clipper::Coord_orth, clipper::Coord_orth> Hs =
             position_pair_by_bisection(at_1, at_2, at_3, bond_length,
                                        clipper::Util::d2rad(angle_between_Hs));
@@ -934,11 +964,12 @@ coot::reduce::add_tetrahedral_hydrogen(const std::string &H_at_name,
    //
    std::vector<std::string> alt_confs = util::get_residue_alt_confs(residue_p);
    for (unsigned int i=0; i<alt_confs.size(); i++) {
-      mmdb::Atom *at_central = residue_p->GetAtom(at_central_name.c_str(), 0, alt_confs[i].c_str());
-      mmdb::Atom *at_n_1 = residue_p->GetAtom(neighb_at_name_1.c_str(), 0, alt_confs[i].c_str());
-      mmdb::Atom *at_n_2 = residue_p->GetAtom(neighb_at_name_2.c_str(), 0, alt_confs[i].c_str());
-      mmdb::Atom *at_n_3 = residue_p->GetAtom(neighb_at_name_3.c_str(), 0, alt_confs[i].c_str());
-      if (at_central && at_n_1 && at_n_2 && at_n_3) {
+      bool is_own = false;
+      mmdb::Atom *at_central = get_atom_for_alt_conf(residue_p, at_central_name, alt_confs[i], &is_own);
+      mmdb::Atom *at_n_1 = get_atom_for_alt_conf(residue_p, neighb_at_name_1, alt_confs[i], &is_own);
+      mmdb::Atom *at_n_2 = get_atom_for_alt_conf(residue_p, neighb_at_name_2, alt_confs[i], &is_own);
+      mmdb::Atom *at_n_3 = get_atom_for_alt_conf(residue_p, neighb_at_name_3, alt_confs[i], &is_own);
+      if (at_central && at_n_1 && at_n_2 && at_n_3 && is_own) {
          clipper::Coord_orth H_pos = position_by_tetrahedron(at_central, at_n_1, at_n_2, at_n_3,
                                                              bond_length);
          mmdb::realtype bf = at_central->tempFactor;
@@ -982,14 +1013,19 @@ coot::reduce::add_aromatic_hydrogen(const std::string &H_at_name,
 
    std::vector<std::string> alt_confs = util::get_residue_alt_confs(residue_p);
    for (unsigned int i=0; i<alt_confs.size(); i++) {
-      mmdb::Atom *at_n_1 = residue_p->GetAtom(neighb_at_name_1.c_str(), 0, alt_confs[i].c_str());
-      mmdb::Atom *at_n_2 = residue_p->GetAtom(neighb_at_name_2.c_str(), 0, alt_confs[i].c_str());
-      mmdb::Atom *at_n_3 = residue_p->GetAtom(neighb_at_name_3.c_str(), 0, alt_confs[i].c_str());
-      if (at_n_1 && at_n_2 && at_n_3) {
+      bool is_own = false;
+      mmdb::Atom *at_n_1 = get_atom_for_alt_conf(residue_p, neighb_at_name_1, alt_confs[i], &is_own);
+      mmdb::Atom *at_n_2 = get_atom_for_alt_conf(residue_p, neighb_at_name_2, alt_confs[i], &is_own);
+      mmdb::Atom *at_n_3 = get_atom_for_alt_conf(residue_p, neighb_at_name_3, alt_confs[i], &is_own);
+      if (at_n_1 && at_n_2 && at_n_3 && is_own) {
          mmdb::realtype bf = at_n_2->tempFactor;
          clipper::Coord_orth H_pos = position_by_bisection(at_n_1, at_n_2, at_n_3, bl);
          add_hydrogen_atom(H_at_name, H_pos, bf, alt_confs[i], residue_p);
       } else {
+         bool absent = (! residue_p->GetAtom(neighb_at_name_1.c_str(), 0, 0)) ||
+                       (! residue_p->GetAtom(neighb_at_name_2.c_str(), 0, 0)) ||
+                       (! residue_p->GetAtom(neighb_at_name_3.c_str(), 0, 0));
+         if (absent) // otherwise the group simply belongs to a different alt conf
          std::cout << "WARNING:: in add_aromatic_hydrogen() Residue " << residue_spec_t(residue_p)
                    << " " << residue_p->GetResName()
                    << " alt-conf \"" << alt_confs[i] << "\""
@@ -1014,10 +1050,11 @@ coot::reduce::add_amino_hydrogens(const std::string &H_at_name_1,
 
    std::vector<std::string> alt_confs = util::get_residue_alt_confs(residue_p);
    for (unsigned int i=0; i<alt_confs.size(); i++) {
-      mmdb::Atom *at_n_1 = residue_p->GetAtom(at_name_1.c_str(), 0, alt_confs[i].c_str());
-      mmdb::Atom *at_n_2 = residue_p->GetAtom(at_name_2.c_str(), 0, alt_confs[i].c_str());
-      mmdb::Atom *at_n_3 = residue_p->GetAtom(at_name_3.c_str(), 0, alt_confs[i].c_str());
-      if (at_n_1 && at_n_2 && at_n_3) {
+      bool is_own = false;
+      mmdb::Atom *at_n_1 = get_atom_for_alt_conf(residue_p, at_name_1, alt_confs[i], &is_own);
+      mmdb::Atom *at_n_2 = get_atom_for_alt_conf(residue_p, at_name_2, alt_confs[i], &is_own);
+      mmdb::Atom *at_n_3 = get_atom_for_alt_conf(residue_p, at_name_3, alt_confs[i], &is_own);
+      if (at_n_1 && at_n_2 && at_n_3 && is_own) {
          bool add_them = true;
          std::string res_name(residue_p->GetResName());
          if (res_name == "ASN") {
@@ -1086,14 +1123,19 @@ coot::reduce::add_guanidinium_hydrogens(mmdb::Residue *residue_p) {
       // HE
       std::string H_at_name = " HE ";
       double bl = 0.86;
-      mmdb::Atom *at_n_1 = residue_p->GetAtom(" CD ", 0, alt_confs[i].c_str());
-      mmdb::Atom *at_n_2 = residue_p->GetAtom(" NE ", 0, alt_confs[i].c_str());
-      mmdb::Atom *at_n_3 = residue_p->GetAtom(" CZ ", 0, alt_confs[i].c_str());
-      if (at_n_1 && at_n_2 && at_n_3) {
+      bool is_own = false;
+      mmdb::Atom *at_n_1 = get_atom_for_alt_conf(residue_p, " CD ", alt_confs[i], &is_own);
+      mmdb::Atom *at_n_2 = get_atom_for_alt_conf(residue_p, " NE ", alt_confs[i], &is_own);
+      mmdb::Atom *at_n_3 = get_atom_for_alt_conf(residue_p, " CZ ", alt_confs[i], &is_own);
+      if (at_n_1 && at_n_2 && at_n_3 && is_own) {
          mmdb::realtype bf = at_n_2->tempFactor;
          clipper::Coord_orth H_pos = position_by_bisection(at_n_1, at_n_2, at_n_3, bl);
          add_hydrogen_atom(H_at_name, H_pos, bf, alt_confs[i], residue_p);
       } else {
+         bool absent = (! residue_p->GetAtom(" CD ", 0, 0)) ||
+                       (! residue_p->GetAtom(" NE ", 0, 0)) ||
+                       (! residue_p->GetAtom(" CZ ", 0, 0));
+         if (absent) // otherwise the group simply belongs to a different alt conf
          std::cout << "WARNING:: in add_guanidinium_hydrogens() " << residue_spec_t(residue_p)
                    << " " << residue_p->GetResName() << " alt-conf \"" << alt_confs[i] << "\""
                    << " missing neighb atom" << std::endl;
@@ -1107,11 +1149,12 @@ coot::reduce::add_guanidinium_hydrogens(mmdb::Residue *residue_p) {
 
       // HH[12][12]
       //
-      at_n_1 = residue_p->GetAtom(" NE", 0, alt_confs[i].c_str());
-      at_n_2 = residue_p->GetAtom(" CZ ", 0, alt_confs[i].c_str());
-      mmdb::Atom *at_nh1 = residue_p->GetAtom(" NH1", 0, alt_confs[i].c_str());
-      mmdb::Atom *at_nh2 = residue_p->GetAtom(" NH2", 0, alt_confs[i].c_str());
-      if (at_n_1 && at_n_2 && at_nh1 && at_nh2) {
+      is_own = false;
+      at_n_1 = get_atom_for_alt_conf(residue_p, " NE ", alt_confs[i], &is_own);
+      at_n_2 = get_atom_for_alt_conf(residue_p, " CZ ", alt_confs[i], &is_own);
+      mmdb::Atom *at_nh1 = get_atom_for_alt_conf(residue_p, " NH1", alt_confs[i], &is_own);
+      mmdb::Atom *at_nh2 = get_atom_for_alt_conf(residue_p, " NH2", alt_confs[i], &is_own);
+      if (at_n_1 && at_n_2 && at_nh1 && at_nh2 && is_own) {
          double bf_nh1 = at_nh1->tempFactor;
          double bf_nh2 = at_nh2->tempFactor;
          double a = clipper::Util::d2rad(120);
@@ -1149,10 +1192,11 @@ coot::reduce::add_trp_indole_hydrogen(const std::string &H_name,
 
    std::vector<std::string> alt_confs = util::get_residue_alt_confs(residue_p);
    for (unsigned int i=0; i<alt_confs.size(); i++) {
-      mmdb::Atom *at_1 = residue_p->GetAtom(at_name_1.c_str(), 0, alt_confs[i].c_str());
-      mmdb::Atom *at_2 = residue_p->GetAtom(at_name_2.c_str(), 0, alt_confs[i].c_str());
-      mmdb::Atom *at_3 = residue_p->GetAtom(at_name_3.c_str(), 0, alt_confs[i].c_str());
-      if (at_1 && at_2 && at_3) {
+      bool is_own = false;
+      mmdb::Atom *at_1 = get_atom_for_alt_conf(residue_p, at_name_1, alt_confs[i], &is_own);
+      mmdb::Atom *at_2 = get_atom_for_alt_conf(residue_p, at_name_2, alt_confs[i], &is_own);
+      mmdb::Atom *at_3 = get_atom_for_alt_conf(residue_p, at_name_3, alt_confs[i], &is_own);
+      if (at_1 && at_2 && at_3 && is_own) {
          clipper::Coord_orth H_pos = position_by_bisection(at_1, at_2, at_3, bl);
          double bf = at_2->tempFactor;
          add_hydrogen_atom(H_name, H_pos, bf, alt_confs[i], residue_p);
@@ -1242,10 +1286,11 @@ coot::reduce::add_xH_H(const std::string &H_name,
    std::vector<mmdb::Atom *> r;
    std::vector<std::string> alt_confs = util::get_residue_alt_confs(residue_p);
    for (unsigned int i=0; i<alt_confs.size(); i++) {
-      mmdb::Atom *at_1 = residue_p->GetAtom(at_name_1.c_str(), 0, alt_confs[i].c_str());
-      mmdb::Atom *at_2 = residue_p->GetAtom(at_name_2.c_str(), 0, alt_confs[i].c_str());
-      mmdb::Atom *at_3 = residue_p->GetAtom(at_name_3.c_str(), 0, alt_confs[i].c_str());
-      if (at_1 && at_2 && at_3) {
+      bool is_own = false;
+      mmdb::Atom *at_1 = get_atom_for_alt_conf(residue_p, at_name_1, alt_confs[i], &is_own);
+      mmdb::Atom *at_2 = get_atom_for_alt_conf(residue_p, at_name_2, alt_confs[i], &is_own);
+      mmdb::Atom *at_3 = get_atom_for_alt_conf(residue_p, at_name_3, alt_confs[i], &is_own);
+      if (at_1 && at_2 && at_3 && is_own) {
          clipper::Coord_orth H_pos = position_by_bond_length_angle_torsion(at_3, at_2, at_1, bl,
                                                                            clipper::Util::d2rad(angle),
                                                                            clipper::Util::d2rad(tor_inital));
@@ -1257,8 +1302,16 @@ coot::reduce::add_xH_H(const std::string &H_name,
          unsigned int n_fold = is_planar_centre(at_2, residue_p) ? 2 : 3;
          spinables.add(at_1, type, at, at_2, n_fold);
       } else {
-         std::cout << "WARNING:: reduce::add_xH_H a lookup fail for "
-                   << at_name_1 << " " << at_name_2 << " " << at_name_3 << " placing " << H_name << std::endl;
+         // a group that this alt conf does not have is not a failure - it belongs
+         // to another alt conf. Missing from the residue altogether is a failure.
+         bool absent = (! residue_p->GetAtom(at_name_1.c_str(), 0, 0)) ||
+                       (! residue_p->GetAtom(at_name_2.c_str(), 0, 0)) ||
+                       (! residue_p->GetAtom(at_name_3.c_str(), 0, 0));
+         if (absent)
+            std::cout << "WARNING:: reduce::add_xH_H a lookup fail for "
+                      << at_name_1 << " " << at_name_2 << " " << at_name_3 << " placing " << H_name
+                      << " in " << residue_spec_t(residue_p) << " " << residue_p->GetResName()
+                      << " alt-conf \"" << alt_confs[i] << "\"" << std::endl;
       }
    }
    return r;
@@ -1277,23 +1330,43 @@ coot::reduce::add_his_ring_H(const std::string &H_name,
                              const std::string &at_name_1,
                              const std::string &at_name_2,
                              const std::string &at_name_3,
-                             double bl_arom,
+                             double bl_arom_NH,
                              mmdb::Residue *residue_p) {
 
    std::vector<mmdb::Atom *> r;
    std::vector<std::string> alt_confs = util::get_residue_alt_confs(residue_p);
    for (unsigned int i=0; i<alt_confs.size(); i++) {
-      mmdb::Atom *at_1 = residue_p->GetAtom(at_name_1.c_str(), 0, alt_confs[i].c_str());
-      mmdb::Atom *at_2 = residue_p->GetAtom(at_name_2.c_str(), 0, alt_confs[i].c_str());
-      mmdb::Atom *at_3 = residue_p->GetAtom(at_name_3.c_str(), 0, alt_confs[i].c_str());
-      if (at_1 && at_2 && at_3) {
-         clipper::Coord_orth H_pos = position_by_bisection(at_1, at_2, at_3, bl_arom);
-         double bf = at_2->tempFactor;
-         mmdb::Atom *at = add_hydrogen_atom(H_name, H_pos, bf, alt_confs[i], residue_p);
+      mmdb::Atom *at = add_his_ring_H(H_name, at_name_1, at_name_2, at_name_3,
+                                      bl_arom_NH, alt_confs[i], residue_p);
+      if (at)
          r.push_back(at);
-      }
    }
    return r;
+}
+
+// Add the ring hydrogen for just this alt conf. Returns null, having added
+// nothing, if this alt conf does not have the ring atoms that the H hangs off.
+//
+mmdb::Atom *
+coot::reduce::add_his_ring_H(const std::string &H_name,
+                             const std::string &at_name_1,
+                             const std::string &at_name_2,
+                             const std::string &at_name_3,
+                             double bl_arom_NH,
+                             const std::string &alt_conf,
+                             mmdb::Residue *residue_p) {
+
+   mmdb::Atom *at = 0;
+   bool is_own = false;
+   mmdb::Atom *at_1 = get_atom_for_alt_conf(residue_p, at_name_1, alt_conf, &is_own);
+   mmdb::Atom *at_2 = get_atom_for_alt_conf(residue_p, at_name_2, alt_conf, &is_own);
+   mmdb::Atom *at_3 = get_atom_for_alt_conf(residue_p, at_name_3, alt_conf, &is_own);
+   if (at_1 && at_2 && at_3 && is_own) {
+      clipper::Coord_orth H_pos = position_by_bisection(at_1, at_2, at_3, bl_arom_NH);
+      double bf = at_2->tempFactor;
+      at = add_hydrogen_atom(H_name, H_pos, bf, alt_conf, residue_p);
+   }
+   return at;
 }
 
 void
@@ -1322,69 +1395,80 @@ coot::reduce::add_aromatic_hydrogen(const std::string &H_at_name,
 }
 
 void
-coot::reduce::find_best_his_protonation_orientation(mmdb::Residue *residue_p, int imol_enc) {
+coot::reduce::find_best_his_protonation_orientation(mmdb::Residue *residue_p, int imol_enc, double bl_NH) {
 
    // Put the H on the ND1 then on the NE2 - see which gives the best
    // score - choose that.
    //
    // Do orientation hypotheses later - maybe.
 
-   if (geom_p) {
-      std::string res_name = residue_p->GetResName();
-      if (res_name == "HIS") {
-         double bl = 0.86;
-         std::vector<mmdb::Atom *> v = add_his_ring_H(" HE2", " CE1", "NE2", " CD2", bl, residue_p);
-         std::vector<mmdb::Residue *> neighbs = coot::residues_near_residue(residue_p, mol, 5);
-         atom_overlaps_container_t ao_1(residue_p, neighbs, mol, imol_enc, geom_p, 0.5);
-         atom_overlaps_dots_container_t aod_1 = ao_1.contact_dots_for_ligand(0.7);
-         double s1 = aod_1.score();
-         // this only does the first alt conf. It can get messy with alt confs.
-
-         if (v.size() > 0) {
-            mmdb::Atom *at = v[0];
-            delete at;
-            mol->FinishStructEdit();
-         }
-
-         v = add_his_ring_H(" HD1", " CG ", "ND1", " CE1", bl, residue_p);
-         atom_overlaps_container_t ao_2(residue_p, neighbs, mol, imol_enc, geom_p, 0.5);
-         atom_overlaps_dots_container_t aod_2 = ao_2.contact_dots_for_ligand(0.7);
-         double s2 = aod_2.score();
-         if (false)
-            std::cout << "DEBUG:: HIS protonation scores: (bigger is better) "
-                      << residue_spec_t(residue_p)
-                      << " NE2: "
-                      << std::right << std::setprecision(1) << std::fixed << s1
-                      << " vs ND1: "
-                      << std::right << std::setprecision(1) << std::fixed << s2 << std::endl;
-         if (v.size() > 0) { // sanity check
-            if (s1 > s2) {
-               // delete HD1
-               delete v[0];
-               // add the first one back
-               add_his_ring_H(" HE2", " CE1", "NE2", " CD2", bl, residue_p);
-               mol->FinishStructEdit();
-            }
-         }
-      }
-   } else {
+   if (! geom_p) {
       std::cout << "WARNING:: in find_best_his_protonation_orientation(): No geometry" << std::endl;
+      return;
    }
-}
 
-void
-coot::reduce::switch_his_protonation(mmdb::Residue *residue_p,
-                                     mmdb::Atom *current_H_atom) {
+   std::string res_name = residue_p->GetResName();
+   if (res_name != "HIS") return;
 
-   double bl_arom = 1.082; // copied from add_hydrogen_atoms()
-   switch_his_protonation(residue_p, current_H_atom, bl_arom);
+   std::vector<mmdb::Residue *> neighbs = coot::residues_near_residue(residue_p, mol, 5);
 
+   // Add the ring H for this alt conf, score the residue, then take the H away
+   // again - so that the scoring never sees two hypotheses at once.
+   // Returns -1e100 if this alt conf has no imidazole for the H to go on.
+   //
+   auto score_hypothesis = [&] (const std::string &H_name,
+                                const std::string &at_name_1,
+                                const std::string &at_name_2,
+                                const std::string &at_name_3,
+                                const std::string &alt_conf) {
+                              mmdb::Atom *at = add_his_ring_H(H_name, at_name_1, at_name_2, at_name_3,
+                                                              bl_NH, alt_conf, residue_p);
+                              if (! at) return -1e100;
+                              mol->FinishStructEdit();
+                              atom_overlaps_container_t ao(residue_p, neighbs, mol, imol_enc, geom_p, 0.5);
+                              double s = ao.contact_dots_for_ligand(0.7).score();
+                              delete at;
+                              mol->FinishStructEdit();
+                              return s;
+                           };
+
+   // Each alt conf gets its own decision, and the chosen hydrogens are not put
+   // back until every alt conf has been scored - otherwise one alt conf is
+   // scored against another alt conf's hypothesis, and (worse) the hydrogen of
+   // an alt conf that was scored earlier is left in place alongside the new one.
+   //
+   std::vector<std::string> alt_confs = util::get_residue_alt_confs(residue_p);
+   std::vector<std::pair<std::string, bool> > winners; // alt conf, H goes on NE2
+
+   for (unsigned int i=0; i<alt_confs.size(); i++) {
+      const std::string &alt_conf = alt_confs[i];
+      double s_ne2 = score_hypothesis(" HE2", " CE1", "NE2", " CD2", alt_conf);
+      double s_nd1 = score_hypothesis(" HD1", " CG ", "ND1", " CE1", alt_conf);
+      if (s_ne2 < -1e99 && s_nd1 < -1e99) continue; // not this alt conf's ring
+      if (false)
+         std::cout << "DEBUG:: HIS protonation scores: (bigger is better) "
+                   << residue_spec_t(residue_p)
+                   << " alt conf \"" << alt_conf << "\""
+                   << " NE2: "
+                   << std::right << std::setprecision(1) << std::fixed << s_ne2
+                   << " vs ND1: "
+                   << std::right << std::setprecision(1) << std::fixed << s_nd1 << std::endl;
+      winners.push_back(std::pair<std::string, bool>(alt_conf, s_ne2 > s_nd1));
+   }
+
+   for (unsigned int i=0; i<winners.size(); i++) {
+      if (winners[i].second)
+         add_his_ring_H(" HE2", " CE1", "NE2", " CD2", bl_NH, winners[i].first, residue_p);
+      else
+         add_his_ring_H(" HD1", " CG ", "ND1", " CE1", bl_NH, winners[i].first, residue_p);
+   }
+   mol->FinishStructEdit();
 }
 
 void
 coot::reduce::switch_his_protonation(mmdb::Residue *residue_p,
                                      mmdb::Atom *current_H_atom,
-                                     double bl_arom) {
+                                     double bl_arom_NH) {
 
    // double bl_arom = 0.93;
    if (current_H_atom) {
@@ -1407,13 +1491,14 @@ coot::reduce::switch_his_protonation(mmdb::Residue *residue_p,
             at_name_3 = " CD2";
          }
          std::string alt_conf = current_H_atom->altLoc;
-         mmdb::Atom *at_1 = residue_p->GetAtom(at_name_1.c_str(), 0, alt_conf.c_str());
-         mmdb::Atom *at_2 = residue_p->GetAtom(at_name_2.c_str(), 0, alt_conf.c_str());
-         mmdb::Atom *at_3 = residue_p->GetAtom(at_name_3.c_str(), 0, alt_conf.c_str());
+         bool is_own = false;
+         mmdb::Atom *at_1 = get_atom_for_alt_conf(residue_p, at_name_1, alt_conf, &is_own);
+         mmdb::Atom *at_2 = get_atom_for_alt_conf(residue_p, at_name_2, alt_conf, &is_own);
+         mmdb::Atom *at_3 = get_atom_for_alt_conf(residue_p, at_name_3, alt_conf, &is_own);
          if (at_1 && at_2 && at_3) {
             std::cout << "switch_his_protonation() " << 2 << " " << new_atom_name << std::endl;
             current_H_atom->SetAtomName(new_atom_name.c_str());
-            clipper::Coord_orth pos = position_by_bisection(at_1, at_2, at_3, bl_arom);
+            clipper::Coord_orth pos = position_by_bisection(at_1, at_2, at_3, bl_arom_NH);
             double bf = current_H_atom->tempFactor;
             current_H_atom->SetCoordinates(pos.x(), pos.y(), pos.z(), 1.0, bf);
          }

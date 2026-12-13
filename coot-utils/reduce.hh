@@ -284,12 +284,31 @@ namespace coot {
 
 
       void add_his_ring_C_Hs(mmdb::Residue *residue_p, double bl_arom);
+      //! An atom of this alt conf - or, because an atom with a blank alt conf is
+      //! shared by every conformer, that atom when this alt conf has none of its
+      //! own. *is_own_p is set true if the atom found really does carry alt_conf
+      //! and is otherwise left alone, so that one flag can be passed to several
+      //! calls and then tested.
+      mmdb::Atom *get_atom_for_alt_conf(mmdb::Residue *residue_p,
+                                        const std::string &at_name,
+                                        const std::string &alt_conf,
+                                        bool *is_own_p) const;
+
       std::vector<mmdb::Atom *> add_his_ring_H(const std::string &H_name,
                                                const std::string &at_name_1,
                                                const std::string &at_name_2,
                                                const std::string &at_name_3,
                                                double bl,
                                                mmdb::Residue *residue_p);
+
+      //! the ring H for one alt conf only - null if this alt conf has no such ring
+      mmdb::Atom *add_his_ring_H(const std::string &H_name,
+                                 const std::string &at_name_1,
+                                 const std::string &at_name_2,
+                                 const std::string &at_name_3,
+                                 double bl,
+                                 const std::string &alt_conf,
+                                 mmdb::Residue *residue_p);
 
       void add_his_ring_H(const std::string &H_at_name,
                           const std::string &first_neigh,
@@ -340,7 +359,7 @@ namespace coot {
                                     const std::string &altconf,
                                     mmdb::Residue *residue_p);
       // score hypotheses and convert to the best scoring one.
-      void find_best_his_protonation_orientation(mmdb::Residue *residue_p, int imol_end);
+      void find_best_his_protonation_orientation(mmdb::Residue *residue_p, int imol_end, double bl_NH);
       void delete_atom_by_name(const std::string &at_name, mmdb::Residue *residue_p);
       void hydrogen_placement_by_dictionary(mmdb::Residue *residue_p,
                                             double bl_aliph,
@@ -407,8 +426,6 @@ namespace coot {
 
       bool verbose_output;
 
-      void switch_his_protonation(mmdb::Residue *residue_p, mmdb::Atom *current_H_atom, double bl_arom);
-
      void setup_default_bond_lengths(double *bl_aliph_p,
                                      double *bl_arom_p,
                                      double *bl_amino_p,
@@ -425,20 +442,22 @@ namespace coot {
       }
       void add_hydrogen_atoms(bool go_nuclear); // changes mol
 
-     void add_riding_hydrogens_to_residue(mmdb::Residue *residue_p,
+      void add_riding_hydrogens_to_residue(mmdb::Residue *residue_p,
                                           mmdb::Residue *residue_prev_p, // possibly undefined
                                           double bl_aliph,
                                           double bl_arom,
                                           double bl_amino,
                                           double bl_oh,
                                           double bl_sh);
-     void add_hydrogens_to_residue(mmdb::Residue *residue_p,
+      void add_hydrogens_to_residue(mmdb::Residue *residue_p,
                                    mmdb::Residue *residue_prev_p, // possibly undefined
                                    bool go_nuclear_flag);
+      void switch_his_protonation(mmdb::Residue *residue_p, mmdb::Atom *current_H_atom, double bl_arom_NH);
+
       void delete_hydrogen_atoms();
       void add_geometry(protein_geometry *geom_p_in) { geom_p = geom_p_in; }
       // change HE2 to HD1 and vice versa
-      void switch_his_protonation(mmdb::Residue *residue_p, mmdb::Atom *current_H_atom);
+      // void switch_his_protonation(mmdb::Residue *residue_p, mmdb::Atom *current_H_atom);
       void set_verbose_output(bool flag) { verbose_output = flag; }
 
    };

@@ -638,14 +638,16 @@ molecule_class_info_t::switch_HIS_protonation(coot::residue_spec_t res_spec) {
 	 if (atom_name == " HE2")
 	    atom_2 = res_at;
       }
-      
+
       if (atom_1 && ! atom_2) at = atom_1;
       if (atom_2 && ! atom_1) at = atom_2;
 
       if (at) {
 	 make_backup(__FUNCTION__);
 	 coot::reduce r(atom_sel.mol, imol_no);
-	 r.switch_his_protonation(residue_p, at);
+         double bl = 0.86; // 2026-12-13-PE bl_amino_p - matches molprobity reduce
+                           // worry about go_nuclear another time.
+	 r.switch_his_protonation(residue_p, at, bl);
 	 update_molecule_after_additions();
 	 update_symmetry();
       }
