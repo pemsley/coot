@@ -237,8 +237,10 @@ coot::reduce::setup_default_bond_lengths(double *bl_aliph_p,
 
 }
 
-void
+coot::reduce::add_hydrogen_atoms_result_t
 coot::reduce::add_hydrogen_atoms(bool go_nuclear) {
+
+   add_hydrogen_atoms_result_t result = FAIL;
 
    double bl_aliph = 0.97;
    double bl_arom  = 0.93;
@@ -249,9 +251,10 @@ coot::reduce::add_hydrogen_atoms(bool go_nuclear) {
    setup_default_bond_lengths(&bl_aliph, &bl_arom, &bl_amino, &bl_oh, &bl_sh, go_nuclear);
 
    if (mol) {
-      add_riding_hydrogens(bl_aliph, bl_arom, bl_amino, bl_oh, bl_sh);
+      result = add_riding_hydrogens(bl_aliph, bl_arom, bl_amino, bl_oh, bl_sh);
       mol->FinishStructEdit();
    }
+   return result;
 }
 
 void
@@ -296,16 +299,19 @@ coot::reduce::add_riding_hydrogens_to_residue(mmdb::Residue *residue_p,
    }
 }
 
-void
+coot::reduce::add_hydrogen_atoms_result_t
 coot::reduce::add_riding_hydrogens(double bl_aliph,
                                    double bl_arom,
                                    double bl_amino,
                                    double bl_oh,
                                    double bl_sh) {
 
+   add_hydrogen_atoms_result_t result = FAIL; // no model, no hydrogens
+
    int imod = 1;
    mmdb::Model *model_p = mol->GetModel(imod);
    if (model_p) {
+      result = SUCCESS; // downgraded below by any residue that misses out
       mmdb::Chain *chain_p;
       int n_chains = model_p->GetNumberOfChains();
       for (int ichain=0; ichain<n_chains; ichain++) {
@@ -324,7 +330,8 @@ coot::reduce::add_riding_hydrogens(double bl_aliph,
             bool done = add_riding_hydrogens(residue_p, residue_prev_p, bl_aliph, bl_arom, bl_amino, bl_oh, bl_sh);
             // std::cout << "for residue_p " << coot::residue_spec_t(residue_p) << " done status " << done << std::endl;
             if (! done) {
-               hydrogen_placement_by_dictionary(residue_p, bl_aliph, bl_arom, bl_amino, bl_oh, bl_sh);
+               if (! hydrogen_placement_by_dictionary(residue_p, bl_aliph, bl_arom, bl_amino, bl_oh, bl_sh))
+                  result = SOME_ATOMS_MISSING;
             } else {
                // if this was a conventional residue, then if this was the N-terminus, we
                // want to ad NH3+ hydrogens too.
@@ -385,6 +392,8 @@ coot::reduce::add_riding_hydrogens(double bl_aliph,
    // Now orient the OH (and SH) hydrogens (after the HIS H, so that they can
    // see the HIS donors).
    spin_search_hydroxyls(imol);
+
+   return result;
 }
 
 // only call this with a valid residue_p
@@ -1695,7 +1704,7 @@ coot::reduce::delete_hydrogen_atoms() {
 }
 
 // skip waters, HOH
-void
+bool
 coot::reduce::hydrogen_placement_by_dictionary(mmdb::Residue *residue_p,
                                                double bl_aliph,
                                                double bl_arom,
@@ -1704,17 +1713,27 @@ coot::reduce::hydrogen_placement_by_dictionary(mmdb::Residue *residue_p,
                                                double bl_sh) {
 
    std::string res_name = residue_p->GetResName();
-   if (res_name != "HOH") {
-      if (geom_p) {
-         std::pair<bool, dictionary_residue_restraints_t> p =
-            geom_p->get_monomer_restraints(res_name, imol);
-         if (p.first) {
-            hydrogen_placement_by_dictionary(p.second, residue_p, bl_aliph, bl_arom, bl_amino, bl_oh, bl_sh);
-         }
-      } else {
-         std::cout << "WARNING:: in hydrogen_placement_by_dictionary(): null geom_p" << std::endl;
-      }
+
+   if (res_name == "HOH") return true; // waters are skipped by design
+
+   if (! geom_p) {
+      std::cout << "WARNING:: in hydrogen_placement_by_dictionary(): null geom_p" << std::endl;
+      return false;
    }
+
+   std::pair<bool, dictionary_residue_restraints_t> p =
+      geom_p->get_monomer_restraints(res_name, imol);
+
+   if (! p.first) {
+      // the caller needs to know which residue it was - a ligand that silently
+      // keeps no hydrogens is the thing that is hard to notice
+      std::cout << "WARNING:: no dictionary for " << res_name << " "
+                << residue_spec_t(residue_p) << " - it gets no hydrogens" << std::endl;
+      return false;
+   }
+
+   hydrogen_placement_by_dictionary(p.second, residue_p, bl_aliph, bl_arom, bl_amino, bl_oh, bl_sh);
+   return true;
 }
 
 void

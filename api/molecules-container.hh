@@ -2606,7 +2606,9 @@ public:
    //!
    //! @param imol_model is the model molecule index
    //!
-   //! @return 1 on success, 0 on failure.
+   //! @return 1 on success, 2 if hydrogens were added but at least one residue
+   //! was left without them - typically a ligand for which there was no
+   //! dictionary - and 0 on failure.
    int add_hydrogen_atoms(int imol_model);
 
    //! Delete hydrogen atoms

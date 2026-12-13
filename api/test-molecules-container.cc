@@ -1,4 +1,5 @@
 
+#include "coot-utils/reduce.hh"
 #include <iostream>
 #include <iomanip>
 #include <string>
@@ -4822,7 +4823,7 @@ int test_add_hydrogen_atoms(molecules_container_t &mc) {
    int imol = mc.read_pdb(reference_data("moorhen-tutorial-structure-number-1.pdb"));
    int n_atoms_0 = mc.get_number_of_atoms(imol);
    auto mesh_0 = mc.get_bonds_mesh(imol, mode, true, 0.1, 1.0, 1);
-   mc.add_hydrogen_atoms(imol);
+   int result = mc.add_hydrogen_atoms(imol);
    auto mesh_1 = mc.get_bonds_mesh(imol, mode, true, 0.1, 1.0, 1);
    int n_atoms_1 = mc.get_number_of_atoms(imol);
    mc.delete_hydrogen_atoms(imol);
@@ -4842,6 +4843,8 @@ int test_add_hydrogen_atoms(molecules_container_t &mc) {
             status = 1;
       }
    }
+
+   if (result != 1) status = 0; // 2 means that something was left without hydrogens
 
    return status;
 }

@@ -37,6 +37,14 @@ namespace coot {
 
    class reduce {
 
+   public:
+      //! what became of the hydrogens: SOME_ATOMS_MISSING means that at least
+      //! one residue was left without them - typically a ligand for which there
+      //! was no dictionary. The model has been changed in that case, just not
+      //! everywhere that it should have been.
+      enum add_hydrogen_atoms_result_t { FAIL, SUCCESS, SOME_ATOMS_MISSING };
+
+   private:
       class torsion_info_t {
       public:
          torsion_info_t(const std::string &at_name_1_in, // CA
@@ -325,11 +333,11 @@ namespace coot {
       mmdb::Manager *mol;
       int imol; // for dictionary lookups.
       protein_geometry *geom_p;
-      void add_riding_hydrogens(double bl_aliph,
-                                double bl_arom,
-                                double bl_amino,
-                                double bl_oh,
-                                double bl_sh); // non-spin-search
+      add_hydrogen_atoms_result_t add_riding_hydrogens(double bl_aliph,
+                                                       double bl_arom,
+                                                       double bl_amino,
+                                                       double bl_oh,
+                                                       double bl_sh); // non-spin-search
       bool add_riding_hydrogens(mmdb::Residue *residue_p, mmdb::Residue *residue_prev_p,
                                 double bl_aliph,
                                 double bl_arom,
@@ -361,7 +369,8 @@ namespace coot {
       // score hypotheses and convert to the best scoring one.
       void find_best_his_protonation_orientation(mmdb::Residue *residue_p, int imol_end, double bl_NH);
       void delete_atom_by_name(const std::string &at_name, mmdb::Residue *residue_p);
-      void hydrogen_placement_by_dictionary(mmdb::Residue *residue_p,
+      //! false if this residue was left without its hydrogens
+      bool hydrogen_placement_by_dictionary(mmdb::Residue *residue_p,
                                             double bl_aliph,
                                             double bl_arom,
                                             double bl_amino,
@@ -426,7 +435,7 @@ namespace coot {
 
       bool verbose_output;
 
-     void setup_default_bond_lengths(double *bl_aliph_p,
+      void setup_default_bond_lengths(double *bl_aliph_p,
                                      double *bl_arom_p,
                                      double *bl_amino_p,
                                      double *bl_oh_p,
@@ -440,7 +449,7 @@ namespace coot {
          verbose_output = true;
          geom_p = 0;
       }
-      void add_hydrogen_atoms(bool go_nuclear); // changes mol
+      add_hydrogen_atoms_result_t add_hydrogen_atoms(bool go_nuclear); // changes mol
 
       void add_riding_hydrogens_to_residue(mmdb::Residue *residue_p,
                                           mmdb::Residue *residue_prev_p, // possibly undefined
