@@ -7,7 +7,6 @@ selection command accepts either a name or a description:
 ```
 select residues near the ligand
 refine Ramachandran outliers in chain A
-show the ligand as sticks
 create selection called pocket with residues within 4 Å of the ligand
 ```
 
@@ -197,7 +196,6 @@ Tab completes a selection wherever a command takes one, one phrase at a time:
 | `select B-factor ` | `above`, `below`, `between`, `at least`, `at most` |
 | `select residues named ` | the residue names in the loaded models |
 | `add waters to ` | your named selections and `the selection` |
-| `show the ligand as ` | `sticks`, `ball-and-stick`, `ribbon`, `surface` |
 
 Amino-acid and element names (`histidines`, `zinc`) appear as soon as you type their first letter.
 
@@ -228,7 +226,6 @@ number of blobs found (or tells you to run `find blobs` first).
 | forget | `deselect pocket`, `deselect` (the current selection), `clear selections` |
 | go to | `go to the selection`, `go to pocket`, `go to residues near A50` (centres and zooms out until all of it is on screen) |
 | colour | `colour pocket red` |
-| draw | `show the ligand as sticks`, `show chain A as ribbon`, `show pocket as a surface` |
 | hide / show atoms | `hide waters`, `show hydrogens` |
 | refine / regularize | `refine the selection`, `regularize pocket` |
 | delete atoms | `delete waters within 2 Å of the ligand` (undo restores them) |

@@ -32,7 +32,7 @@ follows for free.
 
 ## Contents
 
-- [Look](#look) - 34 commands
+- [Look](#look) - 33 commands
 - [Rendering](#rendering) - 20 commands
 - [Go to](#go-to) - 9 commands
 - [Select](#select) - 12 commands
@@ -321,18 +321,6 @@ Examples:
 - `show models 0 and 2`
 
 Shows every model, or the ones listed.
-
-### `show the ligand as sticks`
-
-Draw a selection as sticks, ball and stick, ribbon or surface.
-
-Examples:
-
-- `show the ligand as sticks`
-- `show chain A as ribbon`
-- `show pocket as a surface`
-
-A selection is a name made with 'create selection', or a description such as 'residues near the ligand', 'chain A side chains', 'A45 and A50', 'waters within 3.5 Å of A45', 'Ramachandran outliers in chain B' or a CID like '//A/40-50/CA' or '/0/A/45' (the CID model field is the Coot model number).
 
 ### `show ribbons`
 

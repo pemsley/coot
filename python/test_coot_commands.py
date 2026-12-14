@@ -1862,7 +1862,6 @@ def test_selection_patterns_do_not_steal_existing_commands():
     assert first("refine chain A") == "refine_selection"
     assert first("refine b-factors") == "refine_b_factors"
     assert first("show ribbons") == "show_ribbons"
-    assert first("show chain A as ribbon") == "show_representation"
     assert first("delete residue A45") == "delete_selection"
     assert first("delete model 1") == "delete_model"
     assert first("go to chain A and residues 40 to 50") == "zoom_selection"
@@ -1975,8 +1974,6 @@ def test_english_selection_commands_route_to_selection_handlers():
     from coot_commands.registry import normalise
     def first(text):
         return next(c for c in all_commands() if c.match(normalise(text))).name
-    assert first("show the ligand as sticks") == "show_representation"
-    assert first("show pocket as sticks") == "show_representation"
     assert first("remove A50 from the selection") == "remove_from_selection"
     assert first("deselect") == "deselect"
     assert first("clear selections") == "clear_selections"
@@ -2035,7 +2032,6 @@ def test_selection_completion_after_the_selection():
         assert complete("add waters to ")[1] == ["pocket", "selection"]
         assert complete("add waters to t") == ("add waters to the ", [])
         assert "ligands" in complete("add residues close to ")[1]
-        assert complete("show waters as ")[1] == ["ball-and-stick", "ribbon", "sticks", "surface"]
         assert complete("grow pocket b") == ("grow pocket by ", [])
         assert "red" in complete("colour pocket ")[1]
 

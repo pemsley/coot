@@ -48,10 +48,6 @@ SELECTION_NOTE = ("A selection is a name made with 'create selection', or a desc
 
 _PICK_MODES = {"atom": 0, "residue": 1, "chain": 2}
 
-_STICK_STYLES = {"sticks": 1, "ball and stick": 2}
-
-_MESH_STYLES = {"ribbon": "Ribbon", "cartoon": "Ribbon", "surface": "MolecularSurface"}
-
 _PALETTE: List[Tuple[float, float, float]] = []
 
 
@@ -386,26 +382,6 @@ def colour_selection(sel: str, colour: str) -> str:
         c.set_user_defined_atom_colour_by_selection_py(imol, [(cid, index) for cid in cids])
         c.graphics_to_user_defined_atom_colours_all_atoms_representation(imol)
     return f"Coloured {sel} {colour}"
-
-
-@command(template="show {sel} as [a] {style=sticks|ball-and-stick|ball and stick|ribbon|surface}",
-         examples=["show the ligand as sticks", "show chain A as ribbon", "show pocket as a surface"],
-         category="Look",
-         arg_types={"sel": ArgType.SELECTION, "style": ("sticks", "ribbon", "surface", "ball-and-stick")},
-         notes=SELECTION_NOTE)
-def show_representation(sel: str, style: str) -> str:
-    """Draw a selection as sticks, ball and stick, ribbon or surface."""
-    style = style.replace("-", " ")
-    resolve_selection(sel)
-    c = _require_coot()
-    for imol, cids in _cids(sel).items():
-        for cid in cids:
-            if style in _STICK_STYLES:
-                c.additional_representation_by_string(imol, cid, _STICK_STYLES[style], 1, 8.0, 1)
-            else:
-                c.add_molecular_representation_py(imol, cid, "colorRampChainsScheme", _MESH_STYLES[style], 2)
-    c.graphics_draw()
-    return f"Showing {style} for {sel}"
 
 
 @command(template="hide [selection] {sel}",
