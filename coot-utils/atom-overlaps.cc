@@ -918,6 +918,58 @@ coot::atom_overlaps_container_t::h_bond_info_t::format() const {
    return s;
 }
 
+// A hydroxyl oxygen is typed HB_BOTH, so by type alone it is an acceptor even
+// while it is donating.  If its own hydrogen points at the hydrogen that is
+// arriving then there is no lone pair in that direction - there is a hydrogen -
+// and the two groups are both claiming to donate the same hydrogen bond.  Before
+// this test both halves of that impossible pair were rewarded, about 40 dots
+// each, which is enough to outscore the arrangement that is actually available.
+//
+// A tetrahedral oxygen's lone pairs are about 109 degrees from its O-H bond, so
+// an incoming hydrogen within 90 degrees of that bond is not meeting one.
+//
+bool
+coot::atom_overlaps_container_t::acceptor_direction_is_occupied(mmdb::Atom *h_at,
+                                                                mmdb::Atom *acceptor) {
+
+   if (! h_at) return false;
+   if (! acceptor) return false;
+   std::string ele(acceptor->element);
+   if (ele != " O" && ele != " N" && ele != " S") return false;
+   mmdb::Residue *residue_p = acceptor->residue;
+   if (! residue_p) return false;
+
+   clipper::Coord_orth a(acceptor->x, acceptor->y, acceptor->z);
+   clipper::Coord_orth inc(h_at->x, h_at->y, h_at->z);
+   clipper::Coord_orth v2 = inc - a;
+   double l2 = sqrt(v2.lengthsq());
+   if (l2 < 0.01) return false;
+
+   std::string alt_conf(acceptor->altLoc);
+   mmdb::Atom **residue_atoms = 0;
+   int n_residue_atoms = 0;
+   residue_p->GetAtomTable(residue_atoms, n_residue_atoms);
+   for (int iat=0; iat<n_residue_atoms; iat++) {
+      mmdb::Atom *at = residue_atoms[iat];
+      if (at->isTer()) continue;
+      if (at == h_at) continue;
+      if (std::string(at->element) != " H") continue;
+      std::string at_alt_conf(at->altLoc);
+      if (! at_alt_conf.empty())
+         if (! alt_conf.empty())
+            if (at_alt_conf != alt_conf) continue;
+      clipper::Coord_orth own(at->x, at->y, at->z);
+      clipper::Coord_orth v1 = own - a;
+      double l1 = sqrt(v1.lengthsq());
+      if (l1 > 1.25) continue; // not one of the acceptor's own hydrogens
+      if (l1 < 0.01) continue;
+      double cos_theta = (v1.x()*v2.x() + v1.y()*v2.y() + v1.z()*v2.z()) / (l1 * l2);
+      if (cos_theta > 0.0) // within 90 degrees of the acceptor's own X-H bond
+         return true;
+   }
+   return false;
+}
+
 
 coot::atom_overlaps_container_t::h_bond_info_t::h_bond_info_t(mmdb::Atom *ligand_atom,
                                                               mmdb::Atom *env_atom,
@@ -1003,6 +1055,20 @@ coot::atom_overlaps_container_t::h_bond_info_t::h_bond_info_t(mmdb::Atom *ligand
                is_h_bond_H_and_acceptor = true;
             }
          }
+      }
+
+      // the typing above says that the two atoms could make a hydrogen bond;
+      // this says whether the acceptor has a lone pair pointing at the hydrogen
+      // or its own hydrogen
+      if (is_h_bond_H_and_acceptor) {
+         mmdb::Atom *h_at = 0;
+         mmdb::Atom *acceptor = 0;
+         if (std::string(ligand_atom->element) == " H") { h_at = ligand_atom; acceptor = env_atom;    }
+         if (std::string(env_atom->element)    == " H") { h_at = env_atom;    acceptor = ligand_atom; }
+         if (h_at)
+            if (acceptor)
+               if (acceptor_direction_is_occupied(h_at, acceptor))
+                  is_h_bond_H_and_acceptor = false;
       }
    }
 }
