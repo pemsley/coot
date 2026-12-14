@@ -4430,6 +4430,12 @@ public:
    //! the input format for external dictionary generators (acedrg -c,
    //! pyrogen --mmcif). Atom names carried on the molecule are preserved.
    //!
+   //! The pickle must be made with atom properties included
+   //! (RDKit::PicklerOps::AtomProps, i.e. mol.ToBinary(Chem.PropertyPickleOptions.AtomProps)
+   //! in python) - RDKit's default pickle options drop the atom "name"
+   //! properties, and then the atom names in the written file are generated
+   //! element+counter names in atom-index order, not the molecule's own.
+   //!
    //! @param rdkit_mol_pickled_string base64-encoded RDKit binary pickle
    //! @param compound_id the _chem_comp.id for the written file
    //! @param file_name the output file name

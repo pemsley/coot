@@ -25,6 +25,7 @@
 #include "acedrg-input-mmcif.hh"
 
 #include <cstdio>
+#include <iostream>
 #include <map>
 #include <set>
 #include <sstream>
@@ -32,6 +33,7 @@
 #include <vector>
 
 #include <rdkit/GraphMol/RWMol.h>
+#include <rdkit/GraphMol/MonomerInfo.h>
 #include <rdkit/GraphMol/MolOps.h>
 #include <rdkit/GraphMol/SmilesParse/SmilesWrite.h>
 #include <rdkit/GraphMol/Descriptors/MolDescriptors.h>
@@ -138,23 +140,47 @@ coot::make_acedrg_input_mmcif(const RDKit::ROMol &mol_2d_in, const std::string &
    // names carried on the molecule take priority. Atoms without a name (the
    // added Hs) get a generated element+counter name; CCD atom_id must be
    // unique, so generated names are checked against every name in use.
+   //
+   // Note for callers that arrive here from a pickle: RDKit does *not* pickle
+   // atom properties unless it is asked to (PicklerOps::AtomProps, i.e.
+   // mol.ToBinary(Chem.PropertyPickleOptions.AtomProps) in python). A pickle
+   // made with the default options has no "name" properties at all and every
+   // name below is generated - which, for a molecule whose names were
+   // element+counter to start with, writes the same *set* of names in a
+   // different order, and so a scrambled _chem_comp_bond loop. Hence the
+   // monomer-info fallback and the report at the end of this block.
    unsigned int n_atoms = mol.getNumAtoms();
    std::vector<std::string> names(n_atoms);
    std::set<std::string> used;
+   unsigned int n_names_from_mol = 0;
    for (unsigned int i = 0; i < n_atoms; i++) {
       const RDKit::Atom *at = mol.getAtomWithIdx(i);
       std::string nm;
-      if (at->getPropIfPresent<std::string>("name", nm)) {
-         // strip whitespace
-         auto b = nm.find_first_not_of(" \t");
-         auto e = nm.find_last_not_of(" \t");
-         nm = (b == std::string::npos) ? std::string() : nm.substr(b, e - b + 1);
-         if (! nm.empty()) {
-            if (used.count(nm))
+      bool from_name_prop = at->getPropIfPresent<std::string>("name", nm);
+      if (! from_name_prop) {
+         // a molecule made by RDKit from a PDB or mmCIF file carries its atom
+         // names in the monomer info rather than in a "name" property - and
+         // the monomer info, unlike atom properties, does survive a
+         // default-options pickle.
+         const RDKit::AtomMonomerInfo *mi = at->getMonomerInfo();
+         if (mi) nm = mi->getName();
+      }
+      // strip whitespace
+      auto b = nm.find_first_not_of(" \t");
+      auto e = nm.find_last_not_of(" \t");
+      nm = (b == std::string::npos) ? std::string() : nm.substr(b, e - b + 1);
+      if (! nm.empty()) {
+         if (used.count(nm)) {
+            // a clash between names the caller set is an error; monomer-info
+            // names are not necessarily unique within a molecule, so for those
+            // fall through to a generated name instead.
+            if (from_name_prop)
                throw std::runtime_error("make_acedrg_input_mmcif(): duplicate atom name '" + nm +
                                         "' on the input molecule; names must be unique");
+         } else {
             names[i] = nm;
             used.insert(nm);
+            n_names_from_mol++;
          }
       }
    }
@@ -171,6 +197,17 @@ coot::make_acedrg_input_mmcif(const RDKit::ROMol &mol_2d_in, const std::string &
       } while (used.count(cand));
       names[i] = cand;
       used.insert(cand);
+   }
+
+   if (n_names_from_mol == 0) {
+      std::cout << "WARNING:: make_acedrg_input_mmcif(): " << comp_id << ": the input molecule "
+                << "carried no atom names - all " << n_atoms << " names were generated. "
+                << "If it came from a pickle, pickle it with PicklerOps::AtomProps "
+                << "(Chem.PropertyPickleOptions.AtomProps) to keep the names." << std::endl;
+   } else {
+      std::cout << "INFO:: make_acedrg_input_mmcif(): " << comp_id << ": " << n_names_from_mol
+                << " atom names preserved, " << (n_atoms - n_names_from_mol) << " generated"
+                << std::endl;
    }
 
    // ---- build the mmCIF -------------------------------------------------

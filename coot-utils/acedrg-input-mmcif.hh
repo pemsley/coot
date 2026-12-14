@@ -30,11 +30,15 @@ namespace coot {
 
    // Build a minimal CCD-style mmCIF - the "acedrg -c" input format - from
    // the canvas molecule: kekulized bond orders with pdbx_aromatic_flag,
-   // atom names preserved from the molecule's atom "name" properties (a
-   // Coot-imported monomer keeps its names; unnamed atoms and the added
-   // hydrogens get generated element+counter names), ETKDG-embedded ideal
-   // coordinates, and the hand-drawn 2D layout written as the PDBe
-   // depiction loops.
+   // atom names preserved from the molecule's atom "name" properties, or
+   // failing that from the atom monomer info (a Coot-imported monomer keeps
+   // its names; unnamed atoms and the added hydrogens get generated
+   // element+counter names), ETKDG-embedded ideal coordinates, and the
+   // hand-drawn 2D layout written as the PDBe depiction loops.
+   //
+   // If the molecule came from an RDKit pickle, that pickle must have been
+   // made with PicklerOps::AtomProps - the default options drop the "name"
+   // properties, and then every atom name here is generated.
    //
    // A C++ port of python/convert-pkl-to-mmcif.py - going via a pickle is
    // not needed when we already hold the RDKit molecule.
