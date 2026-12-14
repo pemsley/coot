@@ -115,7 +115,7 @@ PLAYBOOKS: Tuple[Playbook, ...] = (
         "clash, clashes, atom overlap, atoms too close, bumping atoms, "
         "steric problem, bad contacts",
         "Do these in order, one tool call at a time.\n"
-        "1. check_clashes to find the overlaps - unless validate_anomalies "
+        "1. check_clashes to find the overlaps - unless check_model "
         "has already reported them, which runs the same search and fills the "
         "same list, in which case go straight to step 2.\n"
         "2. go_to_clash 1 to frame the worst one. Use this rather than "
@@ -157,7 +157,7 @@ PLAYBOOKS: Tuple[Playbook, ...] = (
         "green blob, positive difference density, unmodelled density, "
         "something missing from the model, unexplained density, what is this "
         "blob, fo-fc peak",
-        "1. validate_unmodelled_blobs with map set to the difference (mFo-DFc) map, to find the blobs, largest first.\n"
+        "1. find_blobs with map set to the difference (mFo-DFc) map, to find the blobs, largest first.\n"
         "2. go_to_blob 1 to centre on the largest, then get_active_residue to "
         "find out what the blob is sitting next to. Judge by what is nearest "
         "the blob, not by which residue happens to be closest in sequence.\n"
@@ -171,7 +171,7 @@ PLAYBOOKS: Tuple[Playbook, ...] = (
         "there are MORE RESIDUES TO BUILD - it does NOT mean a missing OXT. "
         "Do not reach for add_oxt here. Use add_terminal_residue, then "
         "refine_sphere.\n"
-        "5. Then run validate_unmodelled_blobs AGAIN. If the blob is smaller "
+        "5. Then run find_blobs AGAIN. If the blob is smaller "
         "but still there, the chain continues: add_terminal_residue once "
         "more and repeat. Build one residue at a time, refining and "
         "re-checking after each, until the blob has gone or has stopped "
@@ -181,10 +181,10 @@ PLAYBOOKS: Tuple[Playbook, ...] = (
         "it is what stops you building the residues that are really there.\n"
         "7. Never guess a ligand identity. If you cannot tell what a blob is, "
         "describe its size and surroundings and ask.",
-        tools=("validate_unmodelled_blobs", "go_to_blob", "get_active_residue",
+        tools=("find_blobs", "go_to_blob", "get_active_residue",
                "add_water", "add_terminal_residue", "add_oxt", "fit_ligand",
                "add_monomer", "replace_residue", "fix_rotamer",
-               "refine_sphere", "show_difference_map_peaks")),
+               "refine_sphere", "find_difference_map_peaks")),
 
     Playbook(
         "negative-density",
@@ -192,8 +192,8 @@ PLAYBOOKS: Tuple[Playbook, ...] = (
         "difference-map peak.",
         "red blob, negative difference density, atoms in no density, red "
         "peak, atom should not be there, over-modelled",
-        "1. show_difference_map_peaks to mark the peaks, and zoom_selection on "
-        "the residue at the worst negative one.\n"
+        "1. find_difference_map_peaks to list the peaks, strongest first, each with the "
+        "residue it sits next to, then go_to_peak on the worst negative one.\n"
         "2. score_residue to confirm the density fit is genuinely poor.\n"
         "3. A whole water in negative density is usually spurious: "
         "delete_selection.\n"
@@ -204,7 +204,7 @@ PLAYBOOKS: Tuple[Playbook, ...] = (
         "before doing it.\n"
         "5. If only part of a residue is in negative density, try fix_rotamer "
         "first - it may simply be pointing the wrong way.",
-        tools=("show_difference_map_peaks", "zoom_selection", "score_residue",
+        tools=("find_difference_map_peaks", "go_to_peak", "zoom_selection", "score_residue",
                "delete_selection", "fix_rotamer", "refine_b_factors",
                "refine_sphere")),
 
@@ -260,7 +260,7 @@ PLAYBOOKS: Tuple[Playbook, ...] = (
         "B-factor behaviour too. Report the candidates and let the user "
         "decide.",
         tools=("check_waters", "zoom_selection", "score_residue",
-               "delete_selection", "validate_unmodelled_blobs")),
+               "delete_selection", "find_blobs")),
 
     Playbook(
         "gln-asn-his-flip",
@@ -268,7 +268,7 @@ PLAYBOOKS: Tuple[Playbook, ...] = (
         "degrees - the density cannot distinguish the amide's N from its O.",
         "gln flip, asn flip, his flip, amide flip, glutamine asparagine "
         "outlier, side chain flipped the wrong way",
-        "1. check_gln_asn to find the candidates.\n"
+        "1. open_gln_asn to find the candidates.\n"
         "2. The density looks identical either way round, so the evidence is "
         "hydrogen bonding: the correct orientation is the one whose N donates "
         "and whose O accepts to the neighbours.\n"
@@ -279,7 +279,7 @@ PLAYBOOKS: Tuple[Playbook, ...] = (
         "5. This is a judgement call about the local hydrogen-bonding "
         "network. Report which residues are flagged and what you changed, "
         "rather than flipping everything the analysis lists.",
-        tools=("check_gln_asn", "zoom_selection", "score_residue",
+        tools=("open_gln_asn", "zoom_selection", "score_residue",
                "refine_sphere")),
 
     Playbook(
@@ -289,8 +289,8 @@ PLAYBOOKS: Tuple[Playbook, ...] = (
         "what should I do next, what is wrong with this model, improve the "
         "model, tidy up the structure, check my model, where should I look, "
         "fix the worst problems",
-        "1. Start by measuring, not fixing: validate_anomalies for an "
-        "overview, then validate_unmodelled_blobs for anything missing.\n"
+        "1. Start by measuring, not fixing: check_model for an "
+        "overview, then find_blobs for anything missing.\n"
         "2. Report what you found before changing anything, worst first.\n"
         "3. Work in the order that stops you undoing your own work: backbone "
         "before side chains (Ramachandran outliers and peptide flips), then "
@@ -298,9 +298,9 @@ PLAYBOOKS: Tuple[Playbook, ...] = (
         "density, then waters.\n"
         "4. Fix a few of the worst, not all of them, and score_residue each "
         "one before and after so you can say what actually improved.\n"
-        "5. Re-run validate_anomalies at the end and report the before and "
+        "5. Re-run check_model at the end and report the before and "
         "after counts. If a category did not improve, say so plainly.",
-        tools=("validate_anomalies", "validate_unmodelled_blobs",
+        tools=("check_model", "find_blobs",
                "check_ramachandran", "check_rotamers", "check_clashes",
                "score_residue", "fix_rotamer", "zoom_selection",
                "open_validation")),

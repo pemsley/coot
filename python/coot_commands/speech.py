@@ -107,6 +107,10 @@ _NEGATIVE = re.compile(r"\b(?:minus|negative|dash) (\d)", re.IGNORECASE)
 _SPACED_SLASH = re.compile(r"(?<=\S) +/ +(?=\S)")
 
 
+# "next one" is a pronoun, not a number.
+_ONE_AS_PRONOUN = frozenset(("next", "previous", "prev", "last"))
+
+
 def from_speech(text: str) -> str:
     """Rewrite dictated *text* into canonical command text.
 
@@ -123,6 +127,10 @@ def from_speech(text: str) -> str:
     out: List[str] = []
     i = 0
     while i < len(tokens):
+        if tokens[i].lower() == "one" and i > 0 and tokens[i - 1].lower() in _ONE_AS_PRONOUN:
+            out.append(tokens[i])
+            i += 1
+            continue
         value, consumed = _parse_number(tokens, i)
         if consumed:
             out.append(str(value))

@@ -34,14 +34,14 @@ follows for free.
 
 - [Look](#look) - 34 commands
 - [Rendering](#rendering) - 20 commands
-- [Go to](#go-to) - 6 commands
-- [Select](#select) - 13 commands
+- [Go to](#go-to) - 9 commands
+- [Select](#select) - 12 commands
 - [Build & edit](#build--edit) - 13 commands
 - [Refine](#refine) - 4 commands
-- [Check](#check) - 13 commands
+- [Check](#check) - 15 commands
 - [Maps](#maps) - 5 commands
 - [Files & models](#files--models) - 19 commands
-- [Settings](#settings) - 16 commands
+- [Settings](#settings) - 18 commands
 - [Help](#help) - 4 commands
 
 ## Look
@@ -561,13 +561,30 @@ Centres the view on the given orthogonal coordinates.
 
 Centre the view on a blob from the last 'find blobs' result.
 
-Centres the view on one of the blobs from the most recent 'find blobs' command, numbered from 1 (largest first). Run 'find blobs' first to populate the list.
+Centres the view on one of the blobs from the most recent 'find blobs', numbered from 1 (largest first).
 
 ### `go to clash 1`
 
 Centre and zoom on one clash from the last clash search.
 
-Frames one of the clashes found by the most recent 'check clashes' OR 'validate anomalies', numbered from 1 (largest first). Unlike going to a residue, this fits BOTH clashing residues in the view - a clash is a relationship between two things and you cannot judge it while one of them is off screen. Either command populates the list, so there is no need to re-run the clash search if you have already validated.
+Frames one of the clashes found by the most recent 'check clashes' OR 'check everything', numbered from 1 (largest first). Unlike going to a residue, this fits BOTH clashing residues in the view - a clash is a relationship between two things and you cannot judge it while one of them is off screen. Either command populates the list, so there is no need to re-run the clash search.
+
+### `go to peak 1`
+
+Centre the view on a peak from the last difference map peak search.
+
+Centres the view on one of the peaks from the most recent 'find difference map peaks', numbered from 1 (strongest first).
+
+### `next one`
+
+Go to the next item of the last list.
+
+Examples:
+
+- `next one`
+- `go to next outlier`
+
+Steps forward through the list the last check or search showed - outliers, clashes, blobs or peaks - centring on each in turn.
 
 ### `next residue`
 
@@ -579,6 +596,12 @@ Examples:
 - `next`
 
 Centres on the next residue after the active one (like the space bar). The active residue is the one at the centre of the screen.
+
+### `previous one`
+
+Go to the previous item of the last list.
+
+Steps back through the list the last check or search showed.
 
 ### `previous residue`
 
@@ -630,18 +653,19 @@ Examples:
 - `create selection called site with residues near the ligand`
 - `create a selection called pocket from A40 to A50 and the ligand`
 
-Stores the atoms under the name, makes it the current selection and highlights it. The name can then be used wherever a selection is accepted. Things: everything, chain A, chains A and B, residues 40 to 50, A40 to A50, A45, histidines, HIS residues, CA atoms, sulfur atoms, protein, nucleic acid, ligands, waters, ions, hydrogens, main chain, side chains, helices, strands, loops, N-terminus, C-terminus, alternate conformations, this residue, residues on screen, Ramachandran outliers, rotamer outliers, clashes, poorly fitting residues, missing atoms, B-factor above 60, occupancy below 1, model 1. Joining: 'and' between things of the same kind lists them (A45 and A50 is both residues), otherwise it narrows (chain A and side chains); 'or' and commas add; 'except' removes; brackets group. Nearby: 'residues near X' (within 5 Å, X excluded), 'residues within 4 Å of X', 'chains containing HEM', 'side chains of residues 40 to 50'. Starting with 'residues' or 'chains' gives whole residues or chains. A selection is a name made with 'create selection', or a description such as 'residues near the ligand', 'chain A side chains', 'A45 and A50', 'waters within 3.5 Å of A45', 'Ramachandran outliers in chain B' or a CID like '//A/40-50/CA' or '/0/A/45' (the CID model field is the Coot model number).
+Stores the atoms under the name, makes it the current selection and highlights it. The name can then be used wherever a selection is accepted. Things: everything, chain A, chains A and B, residues 40 to 50, A40 to A50, A45, histidines, HIS residues, CA atoms, sulfur atoms, protein, nucleic acid, ligands, carbohydrates, waters, ions, metals, hydrogens, main chain, side chains, helices, strands, loops, N-terminus, C-terminus, alternate conformations, this residue, residues on screen, Ramachandran outliers, rotamer outliers, clashes, poorly fitting residues, missing atoms, B-factor above 60, occupancy below 1, model 1. Joining: 'and' between things of the same kind lists them (A45 and A50 is both residues), otherwise it narrows (chain A and side chains); 'or' and commas add; 'except' removes; brackets group. Nearby: 'residues near X' (within 5 Å, X excluded), 'residues within 4 Å of X', 'chains containing HEM', 'side chains of residues 40 to 50'. Starting with 'residues' or 'chains' gives whole residues or chains. A selection is a name made with 'create selection', or a description such as 'residues near the ligand', 'chain A side chains', 'A45 and A50', 'waters within 3.5 Å of A45', 'Ramachandran outliers in chain B' or a CID like '//A/40-50/CA' or '/0/A/45' (the CID model field is the Coot model number).
 
-### `describe pocket`
+### `describe the selection`
 
 Describe what a selection contains.
 
 Examples:
 
+- `describe the selection`
 - `describe pocket`
 - `describe waters near the ligand`
 
-A selection is a name made with 'create selection', or a description such as 'residues near the ligand', 'chain A side chains', 'A45 and A50', 'waters within 3.5 Å of A45', 'Ramachandran outliers in chain B' or a CID like '//A/40-50/CA' or '/0/A/45' (the CID model field is the Coot model number).
+Lists what a selection contains - protein and nucleic acid as residue ranges, carbohydrates, ligands and ions by name, waters as a count - without changing anything. 'describe the selection' describes the current selection. A selection is a name made with 'create selection', or a description such as 'residues near the ligand', 'chain A side chains', 'A45 and A50', 'waters within 3.5 Å of A45', 'Ramachandran outliers in chain B' or a CID like '//A/40-50/CA' or '/0/A/45' (the CID model field is the Coot model number).
 
 ### `deselect site`
 
@@ -705,7 +729,7 @@ Examples:
 - `select chain A side chains`
 - `select Ramachandran outliers in chain B`
 
-Replaces the current unnamed selection (sele) and highlights it. Use 'create selection called NAME with ...' to keep a selection under a name. Things: everything, chain A, chains A and B, residues 40 to 50, A40 to A50, A45, histidines, HIS residues, CA atoms, sulfur atoms, protein, nucleic acid, ligands, waters, ions, hydrogens, main chain, side chains, helices, strands, loops, N-terminus, C-terminus, alternate conformations, this residue, residues on screen, Ramachandran outliers, rotamer outliers, clashes, poorly fitting residues, missing atoms, B-factor above 60, occupancy below 1, model 1. Joining: 'and' between things of the same kind lists them (A45 and A50 is both residues), otherwise it narrows (chain A and side chains); 'or' and commas add; 'except' removes; brackets group. Nearby: 'residues near X' (within 5 Å, X excluded), 'residues within 4 Å of X', 'chains containing HEM', 'side chains of residues 40 to 50'. Starting with 'residues' or 'chains' gives whole residues or chains. A selection is a name made with 'create selection', or a description such as 'residues near the ligand', 'chain A side chains', 'A45 and A50', 'waters within 3.5 Å of A45', 'Ramachandran outliers in chain B' or a CID like '//A/40-50/CA' or '/0/A/45' (the CID model field is the Coot model number).
+Replaces the current unnamed selection (sele) and highlights it. Use 'create selection called NAME with ...' to keep a selection under a name. Things: everything, chain A, chains A and B, residues 40 to 50, A40 to A50, A45, histidines, HIS residues, CA atoms, sulfur atoms, protein, nucleic acid, ligands, carbohydrates, waters, ions, metals, hydrogens, main chain, side chains, helices, strands, loops, N-terminus, C-terminus, alternate conformations, this residue, residues on screen, Ramachandran outliers, rotamer outliers, clashes, poorly fitting residues, missing atoms, B-factor above 60, occupancy below 1, model 1. Joining: 'and' between things of the same kind lists them (A45 and A50 is both residues), otherwise it narrows (chain A and side chains); 'or' and commas add; 'except' removes; brackets group. Nearby: 'residues near X' (within 5 Å, X excluded), 'residues within 4 Å of X', 'chains containing HEM', 'side chains of residues 40 to 50'. Starting with 'residues' or 'chains' gives whole residues or chains. A selection is a name made with 'create selection', or a description such as 'residues near the ligand', 'chain A side chains', 'A45 and A50', 'waters within 3.5 Å of A45', 'Ramachandran outliers in chain B' or a CID like '//A/40-50/CA' or '/0/A/45' (the CID model field is the Coot model number).
 
 ### `set selection mode residues`
 
@@ -717,10 +741,6 @@ Examples:
 - `set selection mode atoms`
 
 What a Ctrl-click in the graphics adds to or removes from the current selection.
-
-### `what is selected`
-
-Describe the current selection in words.
 
 
 ## Build & edit
@@ -925,93 +945,156 @@ Regularises the residues of a selection (geometry only, no map). Takes any selec
 
 ## Check
 
+### `check c-beta deviations`
+
+List C-beta deviations.
+
+Examples:
+
+- `check c-beta deviations`
+- `check c-beta deviations in chain A`
+- `check c-beta deviations near the ligand`
+
+Lists residues whose C-beta is more than 0.25 Å from where the backbone puts it - a sign of a strained or misbuilt residue. Takes any selection (chain A, model 1, residues near the ligand); with none, the whole active model.
+
+### `check chiral volumes`
+
+List chiral volume errors.
+
+Examples:
+
+- `check chiral volumes`
+- `check chiral volumes in chain A`
+- `check chiral volumes near the ligand`
+
+Lists chiral centres with the wrong handedness. Takes any selection (chain A, model 1, residues near the ligand); with none, the whole active model.
+
 ### `check cis peptides`
 
-Count cis peptide bonds in a model.
+List cis peptide bonds.
 
 Examples:
 
 - `check cis peptides`
-- `check cis peptides of model 1`
+- `check cis peptides in chain A`
+- `check cis peptides near the ligand`
 
-Counts cis peptide bonds. Cis peptides before proline are common and usually fine; other cis peptides are worth checking. With no model number, acts on the active model.
+Lists cis peptide bonds. Cis peptides before proline are common and usually fine; other cis peptides are worth checking. Takes any selection (chain A, model 1, residues near the ligand); with none, the whole active model.
 
 ### `check clashes`
 
-List steric clashes (atom overlaps) for a model.
+List steric clashes (atom overlaps).
 
 Examples:
 
 - `check clashes`
-- `check clashes of model 1`
+- `check clashes in chain A`
+- `check clashes near the ligand`
 
-Lists atom overlaps (steric clashes) with a clash volume above 2 A^3, naming the atom pair involved in each of the worst ones so you can go straight to them. With no model number, acts on the active model.
-
-### `check gln and asn`
-
-Open the Gln/Asn side-chain flip (B-factor outlier) analysis.
-
-Examples:
-
-- `check gln and asn`
-- `check gln and asn outliers`
-
-Opens the Gln/Asn B-factor outlier analysis, flagging glutamine and asparagine side chains that may need a 180 degree flip. With no model number, acts on the active model.
+Lists atom overlaps (steric clashes) larger than 1 Å³, not counting H-bonds - the same rule as the 'clashes' selection - naming both atoms of each pair. Takes any selection (chain A, model 1, residues near the ligand); with none, the whole active model.
 
 ### `check missing atoms`
 
-List residues with missing atoms in a model.
+List residues with missing atoms.
 
 Examples:
 
 - `check missing atoms`
-- `check missing atoms of model 1`
+- `check missing atoms in chain A`
+- `check missing atoms near the ligand`
 
-Lists residues that are missing modelled atoms. With no model number, acts on the active model.
+Lists residues that are missing atoms from their dictionary. Takes any selection (chain A, model 1, residues near the ligand); with none, the whole active model.
+
+### `check everything`
+
+Run every model check and list the worst problems of each kind.
+
+Examples:
+
+- `check everything`
+- `check model 1`
+- `check everything in chain A`
+
+Runs every model check at once - Ramachandran, rotamers, clashes, C-beta deviations, chiral volumes and missing atoms - and lists the worst few of each. Takes any selection (chain A, model 1, residues near the ligand); with none, the whole active model.
 
 ### `check non-standard residues`
 
-List non-standard residue types in a model.
+List non-standard residues.
 
 Examples:
 
 - `check non-standard residues`
-- `check non-standard residues of model 1`
+- `check non-standard residues in chain A`
+- `check non-standard residues near the ligand`
 
-Lists residue types that are not standard amino acids or water - ligands, modified residues and the like. With no model number, acts on the active model.
+Lists residues that are not standard amino acids or water - ligands, ions, modified residues and the like. Takes any selection (chain A, model 1, residues near the ligand); with none, the whole active model.
 
 ### `check ramachandran`
 
-List Ramachandran outliers for a model.
+List Ramachandran outliers.
 
 Examples:
 
 - `check ramachandran`
-- `check ramachandran outliers`
+- `check ramachandran in chain A`
+- `check ramachandran near the ligand`
 
-Lists residues in improbable regions of the Ramachandran plot (probability below 0.02). With no model number, acts on the active model.
+Lists residues in improbable regions of the Ramachandran plot (below 2% likely). Takes any selection (chain A, model 1, residues near the ligand); with none, the whole active model.
 
 ### `check rotamers`
 
-List the least probable rotamers for a model.
+List rotamer outliers.
 
 Examples:
 
 - `check rotamers`
-- `check rotamer outliers`
+- `check rotamers in chain A`
+- `check rotamers near the ligand`
 
-Reports the least probable side-chain rotamers (low probability = unusual). With no model number, acts on the active model.
+Lists side chains whose rotamer is below the outlier band for their residue type (20% for Val Thr Ser Cys Pro, 10% for Phe Tyr Asp Asn His Trp, 2.5% for Lys Arg, 5% for the rest) - the same rule as the 'rotamer outliers' selection. Takes any selection (chain A, model 1, residues near the ligand); with none, the whole active model.
 
 ### `check waters`
 
-List highly-coordinated waters (possible ions) in a model.
+List highly coordinated waters (possible ions).
 
 Examples:
 
 - `check waters`
-- `check highly coordinated waters`
+- `check waters in chain A`
+- `check waters near the ligand`
 
-Lists waters with an unusually high number of close contacts (coordination number 5 or more within 3.2 A), which may be misassigned ions. With no model number, acts on the active model.
+Lists waters with 5 or more contacts within 3.2 Å, which may be misassigned ions. Takes any selection (chain A, model 1, residues near the ligand); with none, the whole active model.
+
+### `find blobs`
+
+List unmodelled density blobs (candidate build sites).
+
+Examples:
+
+- `find blobs`
+- `find unmodelled blobs`
+- `find blobs above 3 sigma`
+- `find blobs in map 2 above 3 sigma`
+- `find blobs above 3 sigma in map 2`
+
+Lists peaks of density not accounted for by the model - candidate sites for waters, ligands or unbuilt residues - largest first, each with the residue it sits next to. The search masks out density within 1.9 Å of the model and finds the peaks left over. Defaults match Coot's Find Blobs dialog: the first loaded map, at Coot's find-waters cut-off (1.4 sigma unless changed). Name another map with 'in map N' (e.g. the difference map) or a threshold with 'above 3 sigma'.
+
+### `find difference map peaks`
+
+List positive and negative difference map peaks.
+
+Examples:
+
+- `find difference map peaks`
+- `find difference map peaks above 3 sigma`
+
+Lists peaks in the Fo-Fc difference map, strongest first, each with the residue it sits next to. Positive peaks are density the model is missing (atoms, waters, ligands); negative peaks are model where there is no density. Uses the first difference map at 4 sigma unless told otherwise. With no model number, acts on the active model.
+
+### `open gln and asn outliers`
+
+Open the Gln/Asn side-chain flip (B-factor outlier) panel.
+
+Opens Coot's Gln/Asn B-factor outlier panel, which flags glutamine and asparagine side chains that may need a 180 degree flip, with a button to flip each. With no model number, acts on the active model.
 
 ### `open validation`
 
@@ -1035,42 +1118,6 @@ Examples:
 - `score residue`
 
 Reports how good one residue looks right now: its rotamer probability (with the outlier threshold), its density fit against the refinement map, and its clash volume. Use it before and after a fit to see whether the fit helped. Takes any selection (A45, A40 to A50, chain A, rotamer outliers near the ligand); with none, the active residue (the one at the centre of the screen).
-
-### `difference map peaks`
-
-Mark peaks in the difference map (missing/wrong density).
-
-Examples:
-
-- `difference map peaks`
-- `difference map peaks above 4 sigma`
-
-Marks peaks in the Fo-Fc difference map - candidate sites for missing atoms, waters or ligands, and for parts of the model in wrong density. Uses a 4 sigma cut-off by default. Needs a difference map to be loaded. With no model number, acts on the active model.
-
-### `validate anomalies`
-
-Summarise model outliers (Ramachandran, clashes, C-beta, chirals).
-
-Examples:
-
-- `validate anomalies`
-- `validate anomalies of model 1`
-
-Summarises geometry outliers - Ramachandran improbables, atom overlaps (clashes), C-beta deviations and chiral volume errors - as text. With no model number, acts on the active model.
-
-### `find blobs`
-
-Summarise unmodelled density blobs (candidate build sites).
-
-Examples:
-
-- `find blobs`
-- `find unmodelled blobs`
-- `find blobs above 3 sigma`
-- `find blobs in map 2 above 3 sigma`
-- `find blobs above 3 sigma in map 2`
-
-Lists peaks of density not accounted for by the model - candidate sites for waters, ligands or unbuilt residues. The search masks out density within 1.9 A of the model and finds the peaks left over. Defaults match Coot's Find Blobs dialog: the first loaded map, at Coot's find-waters cut-off (1.4 sigma unless changed). Name another map with 'in map N' (e.g. the difference map) or a threshold with 'above 3 sigma'.
 
 
 ## Maps
@@ -1287,33 +1334,37 @@ Moves the source model itself rather than making a superposed copy.
 
 ## Settings
 
-### `what's the bond thickness`
+### `get the bond thickness`
 
 Report the current default bond thickness.
 
-### `what's the contour level of map 1`
+### `get the contour level of map 1`
 
 Report the current contour level of a map.
 
 With no map number, acts on the active map.
 
-### `what's the contour step`
+### `get the contour step`
 
 Report the contour-level scroll step for normal maps.
 
-### `what's the difference map contour step`
+### `get the difference map contour step`
 
 Report the contour-level scroll step for difference maps.
 
-### `what's the font size`
+### `get the font size`
 
 Report the current on-screen label font size.
 
-### `what's the map radius`
+### `get the halo colour`
+
+Report the colour of the selection halos.
+
+### `get the map radius`
 
 Report the current map display radius.
 
-### `what's the map sampling rate`
+### `get the map sampling rate`
 
 Report the current map sampling rate.
 
@@ -1372,6 +1423,17 @@ Examples:
 - `set font size 3`
 
 Size of on-screen labels: 1 (small), 2 (medium) or 3 (large).
+
+### `set the halo colour to yellow`
+
+Set the colour of the selection halos.
+
+Examples:
+
+- `set the halo colour to yellow`
+- `set the halo colour to 0.2 0.8 1`
+
+Colour of the halos drawn around the atoms of the current selection, by name (e.g. yellow, cyan) or as three 0-1 RGB values. The default is pink, 1 0.35 0.75.
 
 ### `set map radius to 20`
 

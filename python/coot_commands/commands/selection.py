@@ -84,7 +84,8 @@ def _residue_specs(sel: str) -> Dict[int, list]:
 
 SELECTION_LANGUAGE_NOTE = (
     "Things: everything, chain A, chains A and B, residues 40 to 50, A40 to A50, A45, histidines, "
-    "HIS residues, CA atoms, sulfur atoms, protein, nucleic acid, ligands, waters, ions, hydrogens, "
+    "HIS residues, CA atoms, sulfur atoms, protein, nucleic acid, ligands, carbohydrates, waters, ions, "
+    "metals, hydrogens, "
     "main chain, side chains, helices, strands, loops, N-terminus, C-terminus, alternate "
     "conformations, this residue, residues on screen, Ramachandran outliers, rotamer outliers, "
     "clashes, poorly fitting residues, missing atoms, B-factor above 60, occupancy below 1, model 1. "
@@ -272,6 +273,13 @@ _AMINO_ACIDS = frozenset("ALA ARG ASN ASP CYS GLN GLU GLY HIS ILE LEU LYS MET MS
 _NUCLEOTIDES = frozenset("A C G U DA DC DG DT".split())
 _WATERS = frozenset(("HOH", "WAT", "DOD"))
 _IONS = frozenset("ZN MG CA NA K CL MN FE CU NI CO CD HG IOD BR".split())
+_CARBOHYDRATES = frozenset("NAG NDG NGA A2G MAN BMA GLC BGC GAL GLA FUC FUL XYP XYS SIA SLB NGC NGE GCU BDP "
+                           "IDR GCS FRU SUC MAL LAT TRE KDO RAM RHA ARA AHR RIB TYV MMA".split())
+
+
+def _range(chain: str, lo: int, hi: int) -> str:
+    span = str(lo) if lo == hi else f"{lo}-{hi}"
+    return f"{chain}/{span}" if chain else f"residue{'' if lo == hi else 's'} {span}"
 
 
 def _ranges(residues: List[Tuple[str, int]]) -> str:
@@ -281,7 +289,11 @@ def _ranges(residues: List[Tuple[str, int]]) -> str:
             runs[-1][2] = resno
         else:
             runs.append([chain, resno, resno])
-    return ", ".join(f"{chain}/{lo}" if lo == hi else f"{chain}/{lo}-{hi}" for chain, lo, hi in runs)
+    return ", ".join(_range(*run) for run in runs)
+
+
+def _residue_label(chain: str, resno: int, name: str) -> str:
+    return f"{chain}/{resno} {name}" if chain else f"{name} {resno}"
 
 
 def _describe(sel: str, label: str) -> str:
@@ -289,47 +301,45 @@ def _describe(sel: str, label: str) -> str:
     lines = [f"{label}: {_summary(sel)}"]
     by_model = _residue_specs(sel)
     for imol, specs in sorted(by_model.items()):
-        groups: Dict[str, list] = {"protein": [], "nucleic acid": [], "ligands": [], "ions": [], "waters": []}
+        groups: Dict[str, list] = {"protein": [], "nucleic acid": [], "carbohydrates": [], "ligands": [],
+                                   "ions": [], "waters": []}
         for chain, resno, ins in specs:
             name = c.residue_name(imol, chain, resno, ins) or ""
             group = ("protein" if name in _AMINO_ACIDS else "nucleic acid" if name in _NUCLEOTIDES
-                     else "waters" if name in _WATERS else "ions" if name in _IONS else "ligands")
+                     else "waters" if name in _WATERS else "ions" if name in _IONS
+                     else "carbohydrates" if name in _CARBOHYDRATES else "ligands")
             groups[group].append((chain, resno, name))
-        prefix = f"  model {imol} " if len(by_model) > 1 else "  "
+        prefix = f"model {imol} " if len(by_model) > 1 else ""
         for group, members in groups.items():
             if not members:
                 continue
             if group in ("protein", "nucleic acid"):
                 detail = _ranges([(chain, resno) for chain, resno, _ in members])
-                lines.append(f"{prefix}{group}: {_plural(len(members), 'residue')} - {detail}")
+                lines.append(f"  • {prefix}{group}: {_plural(len(members), 'residue')} - {detail}")
             elif group == "waters":
-                lines.append(f"{prefix}{_plural(len(members), 'water')}")
+                lines.append(f"  • {prefix}{_plural(len(members), 'water')}")
             else:
-                detail = ", ".join(f"{name} {chain}/{resno}" for chain, resno, name in members[:10])
+                detail = ", ".join(_residue_label(chain, resno, name) for chain, resno, name in members[:10])
                 more = f" and {len(members) - 10} more" if len(members) > 10 else ""
-                lines.append(f"{prefix}{group}: {detail}{more}")
+                lines.append(f"  • {prefix}{group}: {detail}{more}")
     return "\n".join(lines)
 
 
-@command(template="what's selected",
-         examples=["what is selected"],
-         category=CATEGORY)
-def what_is_selected() -> str:
-    """Describe the current selection in words."""
-    target = _target(None)
-    return _describe(target, target)
-
-
-@command(template="describe [selection] {sel}",
+@command(template=["describe [the] selection", "describe [selection] {sel}"],
          synonyms={"describe": ["count", "what's in", "what is in"]},
-         examples=["describe pocket", "describe waters near the ligand"],
+         examples=["describe the selection", "describe pocket", "describe waters near the ligand"],
          category=CATEGORY,
          arg_types={"sel": ArgType.SELECTION},
-         notes=SELECTION_NOTE)
-def describe_selection(sel: str) -> str:
+         notes="Lists what a selection contains - protein and nucleic acid as residue ranges, "
+               "carbohydrates, ligands and ions by name, waters as a count - without changing anything. "
+               "'describe the selection' describes the current selection. " + SELECTION_NOTE)
+def describe_selection(sel: Optional[str] = None) -> str:
     """Describe what a selection contains."""
+    if not sel:
+        target = _target(None)
+        return _describe(target, target)
     resolve_selection(sel)
-    return _describe(sel, sel)
+    return _describe(sel, sel if sel in selection_names() else f"{sel[0].upper()}{sel[1:]}")
 
 
 @command(template="go to [selection] {sel}",

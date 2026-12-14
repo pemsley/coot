@@ -27,7 +27,7 @@ from typing import Optional, Any
 from coot_commands.registry import command
 from coot_commands.types import (as_int, as_float, resolve_map, require_map,
                                  resolve_model, active_map, first_difference_map,
-                                 ArgType, ACTIVE_MAP_NOTE, CommandError)
+                                 resolve_colour, COLOURS, ArgType, ACTIVE_MAP_NOTE, CommandError)
 
 try:
     import coot
@@ -66,10 +66,10 @@ def set_bond_thickness(value: str) -> str:
     return f"Set bond thickness to {t}"
 
 
-@command(template="what's [the] bond thickness",
-         examples=["what's the bond thickness"],
+@command(template="get [the] bond thickness",
+         examples=["get the bond thickness"],
          category=CATEGORY,
-         synonyms={"what's": ["get", "show"]})
+         synonyms={"get": ["what's", "show"]})
 def get_bond_thickness(**_: Optional[str]) -> str:
     """Report the current default bond thickness."""
     value = _read("get_default_bond_thickness")
@@ -93,10 +93,10 @@ def set_font_size(value: str) -> str:
     return f"Set font size to {size}"
 
 
-@command(template="what's [the] font size",
-         examples=["what's the font size"],
+@command(template="get [the] font size",
+         examples=["get the font size"],
          category=CATEGORY,
-         synonyms={"what's": ["get", "show"]})
+         synonyms={"get": ["what's", "show"]})
 def get_font_size(**_: Optional[str]) -> str:
     """Report the current on-screen label font size."""
     value = _read("get_font_size")
@@ -121,10 +121,10 @@ def set_map_radius(value: str) -> str:
     return f"Set map radius to {r:g} A"
 
 
-@command(template="what's [the] map radius",
-         examples=["what's the map radius"],
+@command(template="get [the] map radius",
+         examples=["get the map radius"],
          category=CATEGORY,
-         synonyms={"what's": ["get", "show"]})
+         synonyms={"get": ["what's", "show"]})
 def get_map_radius(**_: Optional[str]) -> str:
     """Report the current map display radius."""
     value = _read("get_map_radius")
@@ -153,10 +153,10 @@ def set_map_sampling_rate(value: str) -> str:
             "'make a smoother copy of map N'")
 
 
-@command(template="what's [the] map sampling [rate]",
-         examples=["what's the map sampling rate"],
+@command(template="get [the] map sampling [rate]",
+         examples=["get the map sampling rate"],
          category=CATEGORY,
-         synonyms={"what's": ["get", "show"]})
+         synonyms={"get": ["what's", "show"]})
 def get_map_sampling_rate(**_: Optional[str]) -> str:
     """Report the current map sampling rate."""
     value = _read("get_map_sampling_rate")
@@ -181,10 +181,10 @@ def set_contour_step(value: str) -> str:
     return f"Set contour step to {step:g}"
 
 
-@command(template="what's [the] contour step",
-         examples=["what's the contour step"],
+@command(template="get [the] contour step",
+         examples=["get the contour step"],
          category=CATEGORY,
-         synonyms={"what's": ["get", "show"]})
+         synonyms={"get": ["what's", "show"]})
 def get_contour_step(**_: Optional[str]) -> str:
     """Report the contour-level scroll step for normal maps."""
     value = _read("get_iso_level_increment")
@@ -209,10 +209,10 @@ def set_diff_contour_step(value: str) -> str:
     return f"Set difference map contour step to {step:g}"
 
 
-@command(template="what's [the] difference map contour step",
-         examples=["what's the difference map contour step"],
+@command(template="get [the] difference map contour step",
+         examples=["get the difference map contour step"],
          category=CATEGORY,
-         synonyms={"what's": ["get", "show"], "difference": ["diff"]})
+         synonyms={"get": ["what's", "show"], "difference": ["diff"]})
 def get_diff_contour_step(**_: Optional[str]) -> str:
     """Report the contour-level scroll step for difference maps."""
     value = _read("get_diff_map_iso_level_increment")
@@ -247,12 +247,12 @@ def set_contour_level(value: str, map: Optional[str] = None,
     return f"Set contour level of map {imol} to {level:g}{unit}"
 
 
-@command(template=["what's [the] contour level",
-                   "what's [the] contour level [of|for] map {map}"],
-         examples=["what's the contour level of map 1"],
+@command(template=["get [the] contour level",
+                   "get [the] contour level [of|for] map {map}"],
+         examples=["get the contour level of map 1"],
          category=CATEGORY,
          arg_types={"map": ArgType.MAP},
-         synonyms={"what's": ["get", "show"]},
+         synonyms={"get": ["what's", "show"]},
          notes=ACTIVE_MAP_NOTE)
 def get_contour_level(map: Optional[str] = None) -> str:
     """Report the current contour level of a map."""
@@ -262,6 +262,45 @@ def get_contour_level(map: Optional[str] = None) -> str:
     absolute = coot.get_contour_level_absolute(imol)
     sigma = coot.get_contour_level_in_sigma(imol)
     return f"Contour level of map {imol} is {absolute:g} ({sigma:g} sigma)"
+
+
+def _colour_text(rgb) -> str:
+    for name, known in COLOURS.items():
+        if all(abs(a - b) < 0.01 for a, b in zip(rgb, known)):
+            return name
+    return "(" + ", ".join(f"{c:.2g}" for c in rgb) + ")"
+
+
+@command(template=["set [the] [selection] halo colour [to] {r} {g} {b}",
+                   "set [the] [selection] halo colour [to] {colour}"],
+         examples=["set the halo colour to yellow", "set the halo colour to 0.2 0.8 1"],
+         category=CATEGORY,
+         arg_types={"colour": ArgType.COLOUR, "r": ArgType.NUMBER, "g": ArgType.NUMBER, "b": ArgType.NUMBER},
+         notes="Colour of the halos drawn around the atoms of the current selection, by name "
+               "(e.g. yellow, cyan) or as three 0-1 RGB values. The default is pink, "
+               "1 0.35 0.75.")
+def set_halo_colour(colour: Optional[str] = None, r: Optional[str] = None,
+                    g: Optional[str] = None, b: Optional[str] = None) -> str:
+    """Set the colour of the selection halos."""
+    if r is not None and g is not None and b is not None:
+        rgb = (as_float(r, "red"), as_float(g, "green"), as_float(b, "blue"))
+    else:
+        rgb = resolve_colour(colour)
+    if coot is not None:
+        coot.set_selection_halo_colour(*rgb)
+    return f"Set halo colour to {_colour_text(rgb)}"
+
+
+@command(template="get [the] [selection] halo colour",
+         examples=["get the halo colour"],
+         category=CATEGORY,
+         synonyms={"get": ["what's", "show"]})
+def get_halo_colour(**_: Optional[str]) -> str:
+    """Report the colour of the selection halos."""
+    value = _read("selection_halo_colour_py")
+    if value is None:
+        return "Halo colour is unavailable (no Coot API)"
+    return f"Halo colour is {_colour_text(value)}"
 
 
 _UPDATING_NOTE = (

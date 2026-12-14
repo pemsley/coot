@@ -207,6 +207,12 @@ class _FakeSettings(_FakeCootFull):
         self.drawn += 1
 
     # --- global scalar settings -----------------------------------------
+    def set_selection_halo_colour(self, r, g, b):
+        self.settings["halo"] = [r, g, b]
+
+    def selection_halo_colour_py(self):
+        return self.settings.get("halo", [1.0, 0.35, 0.75])
+
     def set_default_bond_thickness(self, t):
         self.settings["bond_thickness"] = t
 
@@ -345,16 +351,25 @@ class _FakeValidation(_FakeCootFull):
         return [["A", 45, "", 1.2, "mt"], ["A", 46, "", 88.0, "m"]]
 
     def cis_peptides_py(self, imol):
-        return [["cis-a"], ["cis-b"]]
+        # [residue_spec_1, residue_spec_2, omega in degrees]
+        return [[["A", 26, ""], ["A", 27, ""], 4.0], [["A", 40, ""], ["A", 41, ""], 30.0]]
 
     def non_standard_residue_names_py(self, imol):
-        return ["LIG", "LIG", "NAG"]
+        return ["LIG", "NAG"]
+
+    def all_residues_with_serial_numbers_py(self, imol):
+        return [[0, "A", 45, ""], [1, "A", 301, ""], [2, "A", 302, ""]]
+
+    def residue_name(self, imol, chain, resno, ins):
+        return {27: "PRO", 45: "LEU", 201: "HOH", 301: "LIG", 302: "NAG"}.get(resno, "ALA")
 
     def missing_atom_info_py(self, imol):
-        return [["A", 89], ["B", 12]]
+        return [["A", 89, ""], ["B", 12, ""]]
 
     def highly_coordinated_waters_py(self, imol, coordination, dist):
-        return [["A", 201]]
+        # [metal guesses, [[water atom spec, [neighbour atom specs]], ...]]
+        water = [0, "", 201, "", " O  ", ""]
+        return [[[water, "NA"]], [[water, [[0, "A", n, "", " O  ", ""] for n in range(5)]]]]
 
 
 @contextlib.contextmanager
@@ -430,7 +445,7 @@ def test_completion_options_are_coloured_by_kind():
         line = cli.complete_command("background ")
         assert "\033[38;2;255;0;0mred\033[0m" in line and "  white  " in line
         assert cli.complete_command("show ") == \
-            "show \ndifference  environment  map  maps  model  models  only  ribbons  surface  symmetry  unit"
+            "show \nenvironment  map  maps  model  models  only  ribbons  surface  symmetry  unit"
 
 
 def test_tab_after_go_to_blob_lists_the_blobs_found():
@@ -442,7 +457,7 @@ def test_tab_after_go_to_blob_lists_the_blobs_found():
             "go to blob \n'go to blob' needs a blob number - run 'find blobs' first"
         v._last_blobs, v._last_blob_volumes = [(1, 2, 3), (4, 5, 6)], [30.2, 12.5]
         assert complete("go to blob ") == \
-            ("go to blob ", ["1 (30.2 A^3 at (1.0, 2.0, 3.0))", "2 (12.5 A^3 at (4.0, 5.0, 6.0))"])
+            ("go to blob ", ["1 (30.2 Å³ at (1.0, 2.0, 3.0))", "2 (12.5 Å³ at (4.0, 5.0, 6.0))"])
         assert complete("go to blob 2") == ("go to blob 2 ", [])
         with _use_coot(_FakeCootFull(), selection_mod):
             out = cli.run_command("go to blob")
@@ -514,7 +529,7 @@ def test_keyword_completion_fills_unambiguous_word():
 
 def test_keyword_completion_lists_options_and_shared_prefix():
     replacement, options = complete("show ")
-    assert options == ["difference", "environment", "map", "maps", "model", "models", "only",
+    assert options == ["environment", "map", "maps", "model", "models", "only",
                        "ribbons", "surface", "symmetry", "unit"]
     assert replacement == "show "
     # "view" must NOT leak here from the "perspective view" example.
@@ -605,7 +620,7 @@ def test_interface_protocol_string():
     # First line is the replacement; a second line lists ambiguous options.
     assert cli.complete_command("sh") == "show "
     assert cli.complete_command("show ") == \
-        "show \ndifference  environment  map  maps  model  models  only  ribbons  " \
+        "show \nenvironment  map  maps  model  models  only  ribbons  " \
         "surface  symmetry  unit"
 
 
@@ -627,7 +642,7 @@ def test_new_command_keyword_completion():
     # fit -> only "ligand", so it fills in.
     assert complete("fit ") == ("fit ligand ", [])
     # find and "go to" offer the new nouns among their options.
-    assert complete("find ") == ("find blobs ", [])
+    assert complete("find ")[1] == ["blobs", "difference"]
     assert "blob" in complete("go to ")[1]
 
 
@@ -651,9 +666,9 @@ def test_find_blobs_then_go_to_blob():
     fake = _FakeCootFull()
     with _use_coot(fake, validation_mod):
         out = cli.run_command("find blobs")
-        assert "2 unmodelled blob(s)" in out
+        assert "2 unmodelled blobs" in out
         # Largest blob (volume 9) is numbered 1.
-        assert "blob 1 at (4.0, 5.0, 6.0)" in out
+        assert "blob 1: 9.0 Å³ at (4.0, 5.0, 6.0)" in out
         go = cli.run_command("go to blob 1")
         assert fake.centre == (4.0, 5.0, 6.0)
         assert "Centred on blob 1" in go
@@ -668,7 +683,7 @@ def test_find_blobs_defaults_match_coots_dialog():
         out = cli.run_command("find blobs")
         first_map = int(types.loaded_maps()[0])
         assert fake.blobs_call == (0, first_map, 1.4)
-        assert f"on map {first_map} above 1.4 sigma" in out
+        assert f"(above 1.4 sigma on map {first_map})" in out
         fake.get_text_for_find_waters_sigma_cut_off = lambda: "  2.5"
         cli.run_command("find blobs")
         assert fake.blobs_call == (0, first_map, 2.5)
@@ -824,7 +839,7 @@ def test_help_on_one_command_shows_usage_examples_and_notes():
     out = cli.run_command("help find blobs above 3 sigma")
     assert out.startswith("find blobs  (Check)")
     assert "Usage:    find [unmodelled] blobs" in out and "<map>" in out
-    assert "find blobs above 3 sigma in map 2" in out and "first loaded map" in out
+    assert "find blobs above 3 sigma in map 2" in out and "Find Blobs dialog" in out
     out = cli.run_command("help refine")
     assert out.startswith("refine A45") and "Also starting 'refine':" in out and "refine sphere" in out
     out = cli.run_command("help go to")
@@ -886,28 +901,35 @@ def test_scalar_settings_round_trip():
     with _use_coot(fake, settings_mod):
         assert "Set bond thickness to 4" in cli.run_command("set bond thickness to 4")
         assert fake.settings["bond_thickness"] == 4
-        assert cli.run_command("what's the bond thickness") == "Bond thickness is 4"
-        assert cli.run_command("what is the bond thickness") == "Bond thickness is 4"
+        assert cli.run_command("get the bond thickness") == "Bond thickness is 4"
+        assert cli.run_command("get bond thickness") == "Bond thickness is 4"
+
+        assert cli.run_command("get the halo colour") == "Halo colour is (1, 0.35, 0.75)"
+        assert cli.run_command("set the halo colour to yellow") == "Set halo colour to yellow"
+        assert fake.settings["halo"] == [1.0, 1.0, 0.0]
+        assert cli.run_command("get the halo colour") == "Halo colour is yellow"
+        cli.run_command("set the halo colour to 0.2 0.8 1")
+        assert cli.run_command("get the halo colour") == "Halo colour is (0.2, 0.8, 1)"
 
         cli.run_command("set font size 3")
         assert fake.settings["font_size"] == 3
-        assert cli.run_command("what's the font size") == "Font size is 3"
+        assert cli.run_command("get the font size") == "Font size is 3"
 
         cli.run_command("set map radius to 20")
         assert fake.settings["map_radius"] == 20.0
-        assert cli.run_command("what's the map radius") == "Map radius is 20 A"
+        assert cli.run_command("get the map radius") == "Map radius is 20 A"
 
         cli.run_command("set map sampling rate to 2.5")
         assert fake.settings["sampling"] == 2.5
-        assert cli.run_command("what's the map sampling rate") == "Map sampling rate is 2.5"
+        assert cli.run_command("get the map sampling rate") == "Map sampling rate is 2.5"
 
         cli.run_command("set contour step to 0.1")
         assert fake.settings["iso_step"] == 0.1
-        assert cli.run_command("what's the contour step") == "Contour step is 0.1"
+        assert cli.run_command("get the contour step") == "Contour step is 0.1"
 
         cli.run_command("set difference map contour step to 0.2")
         assert fake.settings["diff_step"] == 0.2
-        assert cli.run_command("what's the difference map contour step") == \
+        assert cli.run_command("get the difference map contour step") == \
             "Difference map contour step is 0.2"
 
 
@@ -930,7 +952,7 @@ def test_contour_level_absolute_and_sigma():
         assert fake.sigma[3] == 1.5
         assert "Set contour level of map 3 to 1.5 sigma" in out
         # get reports both the absolute level and its sigma equivalent.
-        assert cli.run_command("what's the contour level") == \
+        assert cli.run_command("get the contour level") == \
             "Contour level of map 3 is 0.3 (1.5 sigma)"
 
 
@@ -986,7 +1008,7 @@ def test_smooth_map_reports_a_failed_smooth():
 
 def test_get_setting_without_coot():
     # With no Coot API, a getter degrades to a clear message, not an error.
-    assert cli.run_command("what's the bond thickness") == \
+    assert cli.run_command("get the bond thickness") == \
         "Bond thickness is unavailable (no Coot API)"
 
 
@@ -1059,18 +1081,18 @@ def test_validation_summaries_say_where_the_problems_are():
     fake = _FakeValidation()
     with _use_coot(fake, validation_mod, scoring_mod):
         clashes = cli.run_command("check clashes")
-        anomalies = cli.run_command("validate anomalies")
+        anomalies = cli.run_command("check everything")
         rama = cli.run_command("check ramachandran")
 
     # Clashes name both atoms of the pair, and their volume.
-    assert "A/45 CB - A/88 OD1" in clashes
-    assert "3.0 A^3" in clashes
+    assert "A/45 LEU CB - A/88 ALA OD1" in clashes
+    assert "3.0 Å³" in clashes
 
     # The bundled summary names an offender for every category it counts.
     assert "A/45 LEU" in anomalies          # Ramachandran (spec + residue type)
-    assert "A/45 CB - A/88 OD1" in anomalies    # clash
+    assert "A/45 LEU CB - A/88 ALA OD1" in anomalies    # clash
     assert "A/51" in anomalies                  # C-beta deviation
-    assert "A/77 CB" in anomalies               # chiral volume error
+    assert "A/77 ALA CB" in anomalies               # chiral volume error
 
     # Ramachandran entries carry the residue as a spec, not a name: a raw list
     # leaking into the text is the failure this guards against.
@@ -1086,11 +1108,13 @@ def test_text_validation_summaries():
         assert "1 Ramachandran outlier" in cli.run_command("check ramachandran")
         assert "A/45" in cli.run_command("check rotamers")
         assert "1 clash" in cli.run_command("check clashes")
-        assert "2 cis peptide" in cli.run_command("check cis peptides")
+        cis = cli.run_command("check cis peptides")
+        assert "2 cis peptides" in cis and "A/26 ALA - A/27 PRO (omega 4°, before proline" in cis, cis
         nonstd = cli.run_command("check non-standard residues")
         assert "LIG" in nonstd and "NAG" in nonstd
         assert "A/89" in cli.run_command("check missing atoms")
-        assert "highly-coordinated water" in cli.run_command("check waters")
+        waters = cli.run_command("check waters")
+        assert "HOH 201 (5 contacts, looks like NA)" in waters, waters
 
 
 def test_gui_validation_openers():
@@ -1099,10 +1123,10 @@ def test_gui_validation_openers():
         out = cli.run_command("open validation")
         assert fake.overlay == (0, 3)  # active model, active map
         assert "validation overlay" in out
-        peaks = cli.run_command("difference map peaks above 4 sigma")
+        peaks = cli.run_command("find difference map peaks above 4 sigma")
         assert fake.peaks == (4, 0, 4.0)  # diff map, model, level
         assert "difference map peaks" in peaks
-        assert "Opened Gln/Asn" in cli.run_command("check gln and asn")
+        assert "Gln/Asn" in cli.run_command("open gln and asn outliers")
         assert fake.gln_asn == 0
 
 
@@ -1299,7 +1323,7 @@ def test_go_to_clash_frames_the_pair_from_the_last_check():
         listed = cli.run_command("check clashes")
         framed = cli.run_command("go to clash 1")
         missing = cli.run_command("go to clash 9")
-    assert "go to clash 1" in listed          # the result points the way
+    assert "go to clash N" in listed          # the result points the way
     # Clash 1 is the LARGEST, so the pair 30 A apart, not the first listed.
     assert "A/10 CB - A/13 CA" in framed
     assert "does not exist" in missing
@@ -1319,7 +1343,7 @@ def test_any_command_that_reports_clashes_leaves_them_navigable():
          "atom-1-spec": [0, "A", 10, "", " CB ", ""],
          "atom-2-spec": [0, "A", 13, "", " CA ", ""]},
     ]
-    for reporting_command in ("check clashes", "validate anomalies"):
+    for reporting_command in ("check clashes", "check everything"):
         fake = _FakeFocus()
         fake.overlaps = overlaps
         validation_mod._last_clashes = []          # nothing remembered yet
@@ -1330,7 +1354,7 @@ def test_any_command_that_reports_clashes_leaves_them_navigable():
         # ...and the list it populated is the one go_to_clash reads.
         assert "Framed clash 1" in framed, reporting_command
         # The result says so, rather than leaving it to be guessed.
-        assert "go to clash 1" in reported, reporting_command
+        assert "go to clash N" in reported, reporting_command
 
 
 def test_go_to_clash_needs_a_check_first():
@@ -1339,7 +1363,7 @@ def test_go_to_clash_needs_a_check_first():
     with _use_coot(_FakeFocus(), validation_mod, focus, scoring_mod):
         out = cli.run_command("go to clash 1")
     # Both routes populate the list, so the error names both.
-    assert "check clashes" in out and "validate anomalies" in out
+    assert "check clashes" in out and "check everything" in out
 
 
 def test_show_chain_fits_the_whole_chain():
@@ -1942,8 +1966,8 @@ def test_naming_growing_and_describing_selections():
         assert fake.current == "pocket"
         cli.run_command("grow the selection by 3 Å")
         assert ("grow_selection", ("pocket", 3.0)) in fake.calls
-        out = cli.run_command("what is selected?")
-        assert "protein: 1 residue - A/45" in out and "ligands: LIG A/101" in out, out
+        out = cli.run_command("describe the selection")
+        assert "• protein: 1 residue - A/45" in out and "• ligands: A/101 LIG" in out, out
         assert "Unrecognised command" in cli.run_command("add A50 to nowhere")
 
 

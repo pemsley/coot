@@ -317,7 +317,7 @@ graphics_info_t::draw_selection_halos(stereo_eye_t eye) {
 
    if (selection_halos_need_update) {
       std::vector<Instanced_Markup_Mesh_attrib_t> halos;
-      glm::vec4 colour(1.0f, 0.35f, 0.75f, 0.45f);
+      glm::vec4 colour(selection_halo_colour, 0.45f);
       float radius = 0.55f;
       auto it = named_selections.find(current_selection_name);
       if (it != named_selections.end()) {

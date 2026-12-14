@@ -33,16 +33,17 @@ ELEMENTS = ["carbon", "nitrogen", "oxygen", "sulfur", "phosphorus", "selenium", 
             "nickel", "cobalt", "iodine", "bromine", "fluorine", "cadmium", "mercury"]
 
 THINGS = ["everything", "nothing", "chain", "chains", "residue", "residues", "atoms", "model",
-          "protein", "nucleic acid", "polymer", "ligands", "the ligand", "waters",
-          "ions", "hydrogens", "hetatm", "main chain", "side chains", "helices",
+          "protein", "nucleic acid", "polymer", "ligands", "the ligand", "carbohydrates", "waters",
+          "ions", "metals", "hydrogens", "hetatm", "main chain", "side chains", "helices",
           "strands", "loops", "N-terminus", "N-termini", "C-terminus", "C-termini",
           "alternate conformations", "this residue", "Ramachandran outliers", "rotamer outliers",
           "clashes", "poorly fitting residues", "missing atoms", "B-factor", "occupancy", "element",
           "not", "the selection"] + AMINO_ACIDS + ELEMENTS
 
 STARTERS = ["everything", "chain", "residues", "atoms", "protein", "nucleic acid", "ligands", "the ligand",
-            "waters", "ions", "hydrogens", "main chain", "side chains", "helices", "strands", "loops",
-            "Ramachandran outliers", "rotamer outliers", "clashes", "B-factor", "not", "the selection"]
+            "carbohydrates", "waters", "ions", "metals", "hydrogens", "main chain", "side chains", "helices",
+            "strands", "loops", "Ramachandran outliers", "rotamer outliers", "clashes", "B-factor", "not",
+            "the selection"]
 
 JOINERS = ["and", "or", "except", "near", "within", "containing", "with", "in", "of", "on screen"]
 

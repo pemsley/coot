@@ -49,7 +49,7 @@ Nearby     residues near the ligand               whole residues within 5 A, lig
            Start with 'residues' or 'chains' to get whole residues or chains.
 Commands   select / create selection called X with / name this selection X
            add ... to X / remove ... from X / grow X by 3 A / invert the selection
-           what is selected / list selections / deselect X / clear selections
+           describe the selection / list selections / deselect X / clear selections
            go to / colour X red / show X as sticks / hide / delete / save X as x.pdb
 Residues   every residue command takes a selection, or the active residue if none:
            refine / regularise / refine sphere around / fix rotamer / autofit / backrub

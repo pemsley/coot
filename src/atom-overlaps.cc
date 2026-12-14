@@ -232,6 +232,7 @@ PyObject *molecule_atom_overlaps_py(int imol, int n_max) {
 	 PyDict_SetItemString(item_dict_py, "overlap-volume", ov_py);
 	 PyDict_SetItemString(item_dict_py, "radius-1", r_1_py);
 	 PyDict_SetItemString(item_dict_py, "radius-2", r_2_py);
+	 PyDict_SetItemString(item_dict_py, "is-h-bond", PyBool_FromLong(o.is_h_bond));
 	 PyList_SetItem(o_py, ii, item_dict_py);
       }
       r = o_py;

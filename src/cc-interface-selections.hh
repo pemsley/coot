@@ -90,6 +90,14 @@ void deselect(const std::string &name);
 //! \brief forget all named selections
 void clear_all_selections();
 
+//! \brief set the colour (0-1 RGB) of the halos drawn around the atoms of the current selection
+void set_selection_halo_colour(float r, float g, float b);
+
+#ifdef USE_PYTHON
+//! \brief the colour of the selection halos as [r, g, b]
+PyObject *selection_halo_colour_py();
+#endif
+
 //! \brief the selection that the mouse edits and whose atoms are highlighted
 std::string current_selection();
 

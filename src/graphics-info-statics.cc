@@ -1750,6 +1750,7 @@ int graphics_info_t::selection_pick_mode = 1;
 Instanced_Markup_Mesh graphics_info_t::mesh_for_selection_halos = Instanced_Markup_Mesh("selection-halos");
 unsigned int graphics_info_t::selection_halos_capacity = 0;
 bool graphics_info_t::selection_halos_need_update = false;
+glm::vec3 graphics_info_t::selection_halo_colour = glm::vec3(1.0f, 0.35f, 0.75f);
 std::pair<double, double> graphics_info_t::selection_press_position = std::make_pair(-100.0, -100.0);
 bool graphics_info_t::selection_box_active = false;
 std::pair<double, double> graphics_info_t::selection_box_start;

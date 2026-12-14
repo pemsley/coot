@@ -159,6 +159,7 @@ namespace {
          "all", "everything", "anything", "none", "nothing", "atom", "atoms", "residue", "residues",
          "chain", "chains", "model", "models", "named", "called", "type", "types", "element", "elements",
          "water", "waters", "solvent", "ligand", "ligands", "organic", "ion", "ions", "metal", "metals",
+         "carbohydrate", "carbohydrates", "sugar", "sugars", "glycan", "glycans",
          "protein", "proteins", "polymer", "nucleic", "acid", "acids", "dna", "rna", "hetatm", "het",
          "hydrogen", "hydrogens", "backbone", "mainchain", "main", "side", "sidechain", "sidechains",
          "active", "this", "here", "helix", "helices", "helical", "strand", "strands", "sheet", "sheets",
@@ -234,8 +235,28 @@ namespace {
       return element != "C" && element != "H";
    }
 
+   bool is_carbohydrate(mmdb::Residue *r) {
+      static const std::set<std::string> names = {
+         "NAG", "NDG", "NGA", "A2G", "MAN", "BMA", "GLC", "BGC", "GAL", "GLA", "FUC", "FUL", "XYP",
+         "XYS", "SIA", "SLB", "NGC", "NGE", "GCU", "BDP", "IDR", "GCS", "FRU", "SUC", "MAL", "LAT",
+         "TRE", "KDO", "RAM", "RHA", "ARA", "AHR", "RIB", "TYV", "MMA" };
+      if (!r || is_polymer(r) || is_solvent(r)) return false;
+      return names.count(upper(trimmed(r->GetResName()))) > 0;
+   }
+
+   bool is_metal(mmdb::Atom *at) {
+      static const std::set<std::string> metals = {
+         "LI", "BE", "NA", "MG", "AL", "K", "CA", "SC", "TI", "V", "CR", "MN", "FE", "CO", "NI", "CU",
+         "ZN", "GA", "RB", "SR", "Y", "ZR", "NB", "MO", "TC", "RU", "RH", "PD", "AG", "CD", "IN", "SN",
+         "CS", "BA", "LA", "CE", "PR", "ND", "PM", "SM", "EU", "GD", "TB", "DY", "HO", "ER", "TM", "YB",
+         "LU", "HF", "TA", "W", "RE", "OS", "IR", "PT", "AU", "HG", "TL", "PB", "BI", "U" };
+      mmdb::Residue *r = at->GetResidue();
+      if (!r || is_polymer(r) || is_solvent(r)) return false;
+      return metals.count(upper(trimmed(at->element))) > 0;
+   }
+
    bool is_ligand(mmdb::Residue *r) {
-      return r && !is_polymer(r) && !is_solvent(r) && !is_ion(r);
+      return r && !is_polymer(r) && !is_solvent(r) && !is_ion(r) && !is_carbohydrate(r);
    }
 
    bool is_hydrogen(mmdb::Atom *at) {
@@ -862,8 +883,12 @@ namespace {
             return operand_t(where([] (int, mmdb::Atom *at) { return is_solvent(at->GetResidue()); }));
          if (accept({"ligand", "ligands", "organic", "org."}))
             return operand_t(where([] (int, mmdb::Atom *at) { return is_ligand(at->GetResidue()); }));
-         if (accept({"ion", "ions", "metal", "metals"}))
+         if (accept({"ion", "ions"}))
             return operand_t(where([] (int, mmdb::Atom *at) { return is_ion(at->GetResidue()); }));
+         if (accept({"metal", "metals"}))
+            return operand_t(where([] (int, mmdb::Atom *at) { return is_metal(at); }));
+         if (accept({"carbohydrate", "carbohydrates", "sugar", "sugars", "glycan", "glycans"}))
+            return operand_t(where([] (int, mmdb::Atom *at) { return is_carbohydrate(at->GetResidue()); }));
          if (accept({"hetatm", "het"}))
             return operand_t(where([] (int, mmdb::Atom *at) { return at->Het; }));
          if (accept({"hydrogen", "hydrogens", "h."}))
@@ -1128,7 +1153,8 @@ coot::selection::synonyms() {
       "rama outliers", "bad rotamers", "clashing", "clashing residues",
       "poorly fitted", "poor fit", "poor density fit", "incomplete side chains", "incomplete residues",
       "visible", "alternative conformations", "alternate conformers", "alt confs", "alt conf", "altconfs", "altconf",
-      "backbone", "nucleic", "dna", "rna", "solvent", "organic", "metal", "metals", "het",
+      "backbone", "nucleic", "dna", "rna", "solvent", "organic", "het",
+      "sugar", "sugars", "glycan", "glycans",
       "helical residues", "beta strands", "sheet", "sheets", "coil",
       "n-terminal residues", "n-terminal residue", "c-terminal residues", "c-terminal residue",
       "temperature factor", "b", "q", "called", "of type", "type", "types",

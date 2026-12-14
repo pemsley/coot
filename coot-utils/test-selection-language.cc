@@ -123,6 +123,33 @@ namespace {
       return m;
    }
 
+   molecule_t make_hetero_molecule() {
+      molecule_t m;
+      m.mol = new mmdb::Manager;
+      mmdb::Model *model = new mmdb::Model;
+      m.mol->AddModel(model);
+      mmdb::Chain *chain_g = new mmdb::Chain;
+      chain_g->SetChainID("G");
+      model->AddChain(chain_g);
+      add_residue(chain_g, "ASN", 1, amino_acid("ASN", 0.0f), false);
+      add_residue(chain_g, "NAG", 2, {{" C1 ", "C", 3.0f, 0.0f, 0.0f}, {" C2 ", "C", 4.0f, 0.0f, 0.0f},
+                                       {" O5 ", "O", 5.0f, 0.0f, 0.0f}}, true);
+      add_residue(chain_g, "BMA", 3, {{" C1 ", "C", 7.0f, 0.0f, 0.0f}, {" O5 ", "O", 8.0f, 0.0f, 0.0f}}, true);
+      add_residue(chain_g, "FES", 4, {{"FE1 ", "FE", 20.0f, 0.0f, 0.0f}, {"FE2 ", "FE", 22.0f, 0.0f, 0.0f},
+                                       {" S1 ", "S", 21.0f, 1.0f, 0.0f}, {" S2 ", "S", 21.0f, -1.0f, 0.0f}}, true);
+      add_residue(chain_g, "ZN", 5, {{"ZN  ", "ZN", 40.0f, 0.0f, 0.0f}}, true);
+      add_residue(chain_g, "CL", 6, {{"CL  ", "CL", 50.0f, 0.0f, 0.0f}}, true);
+      add_residue(chain_g, "GOL", 7, {{" C1 ", "C", 60.0f, 0.0f, 0.0f}, {" C2 ", "C", 61.0f, 0.0f, 0.0f},
+                                       {" O1 ", "O", 62.0f, 0.0f, 0.0f}}, true);
+      add_residue(chain_g, "HOH", 8, {{" O  ", "O", 70.0f, 0.0f, 0.0f}}, true);
+      m.mol->FinishStructEdit();
+      int selhnd = m.mol->NewSelection();
+      m.mol->SelectAtoms(selhnd, 0, "*", mmdb::ANY_RES, "*", mmdb::ANY_RES, "*", "*", "*", "*", "*");
+      m.mol->GetSelIndex(selhnd, m.atoms, m.n_atoms);
+      m.gly = nullptr;
+      return m;
+   }
+
    molecule_t make_alt_conf_molecule() {
       molecule_t m;
       m.mol = new mmdb::Manager;
@@ -359,6 +386,24 @@ int main(int argc, char **argv) {
          union_expression += (union_expression.empty() ? "" : " or ") + std::string("/0") + cid.substr(1);
       coot::selection::result_t back = select_checked(union_expression, alt_context);
       check(back.success && back.mask[0] == r.mask[0], "alt conf CIDs for '" + item.first + "' select the same atoms");
+   }
+
+   molecule_t hetero = make_hetero_molecule();
+   coot::selection::context_t hetero_context;
+   hetero_context.molecules.push_back(coot::selection::molecule_atoms_t(0, hetero.mol, hetero.atoms, hetero.n_atoms));
+   std::vector<std::pair<std::string, int> > expected_hetero_counts = {
+      {"everything", 20}, {"carbohydrates", 5}, {"carbohydrate", 5}, {"sugars", 5}, {"glycans", 5},
+      {"metals", 3}, {"metal", 3}, {"ions", 2}, {"ligands", 7}, {"the ligand", 7}, {"waters", 1},
+      {"protein", 5}, {"residues containing metals", 5}, {"ligands except metals", 5},
+      {"everything except (protein or carbohydrates or ligands or ions or waters)", 0}
+   };
+   for (const auto &item : expected_hetero_counts) {
+      coot::selection::result_t r = select_checked(item.first, hetero_context);
+      int n = r.success ? static_cast<int>(r.n_selected_atoms()) : -1;
+      if (!r.success)
+         std::cout << "  '" << item.first << "' failed: " << r.error_message << std::endl;
+      check(n == item.second, "'" + item.first + "' selects " + std::to_string(n) + " atoms, expected "
+            + std::to_string(item.second));
    }
 
    if (n_failures == 0)

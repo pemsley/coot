@@ -4039,6 +4039,7 @@ string   static std::string sessionid;
    static Instanced_Markup_Mesh mesh_for_selection_halos;
    static unsigned int selection_halos_capacity;
    static bool selection_halos_need_update;
+   static glm::vec3 selection_halo_colour;
    static coot::selection::context_t make_selection_context();
    static coot::selection::atom_mask_t named_selection_mask(const coot::named_selection_t &selection);
    static coot::selection::result_t evaluate_selection_expression(const std::string &expression);

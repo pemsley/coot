@@ -44,9 +44,11 @@ Words are case-insensitive. Each line lists the synonyms.
 | protein | `protein` |
 | nucleic acid | `nucleic acid` |
 | protein or nucleic acid | `polymer` |
-| ligands | `ligands`, `the ligand` |
+| ligands | `ligands`, `the ligand` (every non-polymer, non-water residue that isn't an ion or a carbohydrate) |
+| carbohydrates | `carbohydrates` (common sugar residues: NAG, MAN, BMA, FUC, GLC, GAL, SIA, XYP and the like) |
 | waters | `waters` |
 | ions | `ions` (single-atom non-water residues) |
+| metals | `metals` (metal atoms outside protein and water: metal ions and the metals in clusters such as FES or SF4) |
 | HETATM records | `hetatm` |
 | hydrogens | `hydrogens` |
 | main chain | `main chain` (N CA C O OXT HA, and the nucleic acid sugar-phosphate) |
@@ -199,8 +201,9 @@ Tab completes a selection wherever a command takes one, one phrase at a time:
 
 Amino-acid and element names (`histidines`, `zinc`) appear as soon as you type their first letter.
 
-Tab after `go to blob ` or `go to clash ` lists the blobs or clashes found by the last
-`find blobs` or `check clashes`, with their size and position.
+Tab after `go to blob `, `go to peak ` or `go to clash ` lists the blobs, peaks or clashes
+found by the last `find blobs`, `find difference map peaks` or `check clashes`, with their size
+and position. `next one` and `previous one` step through whatever list was shown last.
 
 The options are coloured by what they are: command words in the normal text colour, selection
 words in green, things in your models (chain IDs, residue names, model and map numbers) in
@@ -220,7 +223,7 @@ number of blobs found (or tells you to run `find blobs` first).
 | add / remove | `add A60 to pocket`, `remove hydrogens from the selection` |
 | grow | `grow pocket by 3 Å` (adds whole residues within 3 Å) |
 | invert | `invert the selection` |
-| describe | `what's selected?`, `describe pocket`, `describe waters near the ligand` |
+| describe | `describe the selection`, `describe pocket`, `describe waters near the ligand` |
 | list | `list selections` |
 | forget | `deselect pocket`, `deselect` (the current selection), `clear selections` |
 | go to | `go to the selection`, `go to pocket`, `go to residues near A50` (centres and zooms out until all of it is on screen) |
@@ -248,6 +251,7 @@ on the active residue, the one at the centre of the screen.
 | replace | `replace A41 with ALA`, `replace residues 60 to 61 in chain A with GLY` |
 | add | `add altconf to A20`, `add OXT to C-termini`, `add terminal residue to A93 as ALA` |
 | score | `score A45`, `score residues near the ligand` |
+| check | `check rotamers in chain A`, `check clashes near the ligand`, `check everything in model 1` (with nothing named, the whole active model) |
 | refine B-factors | `refine b-factors`, `refine b-factors of A40 to A50`, `refine b-factors of model 0` (the method refines the whole model; only the selected residues keep their new B-factors) |
 | go to | `go to A45` (makes it the active residue), `go to A/45/CB`, `go to chain A` |
 | show environment | `show environment of A89` (one residue) |

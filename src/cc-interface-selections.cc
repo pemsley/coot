@@ -256,6 +256,19 @@ void clear_all_selections() {
    graphics_info_t::graphics_draw();
 }
 
+void set_selection_halo_colour(float r, float g, float b) {
+   graphics_info_t::selection_halo_colour = glm::vec3(r, g, b);
+   graphics_info_t::selection_halos_need_update = true;
+   graphics_info_t::graphics_draw();
+}
+
+#ifdef USE_PYTHON
+PyObject *selection_halo_colour_py() {
+   const glm::vec3 &c = graphics_info_t::selection_halo_colour;
+   return Py_BuildValue("[fff]", c.r, c.g, c.b);
+}
+#endif
+
 std::string current_selection() {
    return graphics_info_t::current_selection_name;
 }
