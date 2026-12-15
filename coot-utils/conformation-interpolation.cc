@@ -113,6 +113,15 @@ coot::matching_residue_specs(mmdb::Manager *mol_1, mmdb::Manager *mol_2) {
              std::to_string(residue_p->GetSeqNum()) + "/" + residue_p->GetInsCode();
    };
 
+   // Waters are numbered by the order in which they were found, so the water that happens to
+   // have a given number in one conformation has nothing to do with the water of that number in
+   // the other.  Pairing them on the residue number makes a trajectory of waters flying across
+   // the molecule, and - worse - they outvote the protein in the superposition and the statistics.
+   auto is_water = [] (mmdb::Residue *residue_p) {
+      std::string rn(residue_p->GetResName());
+      return (rn == "HOH" || rn == "WAT" || rn == "DOD");
+   };
+
    // index the residues of the first model of mol_2
    std::map<std::string, residue_spec_t> specs_2;
    mmdb::Model *model_2_p = mol_2->GetModel(1);
@@ -124,7 +133,8 @@ coot::matching_residue_specs(mmdb::Manager *mol_1, mmdb::Manager *mol_2) {
          for (int ires=0; ires<n_res; ires++) {
             mmdb::Residue *residue_p = chain_p->GetResidue(ires);
             if (residue_p)
-               specs_2[residue_key(chain_p, residue_p)] = residue_spec_t(residue_p);
+               if (! is_water(residue_p))
+                  specs_2[residue_key(chain_p, residue_p)] = residue_spec_t(residue_p);
          }
       }
    }
@@ -137,7 +147,7 @@ coot::matching_residue_specs(mmdb::Manager *mol_1, mmdb::Manager *mol_2) {
          int n_res = chain_p->GetNumberOfResidues();
          for (int ires=0; ires<n_res; ires++) {
             mmdb::Residue *residue_p = chain_p->GetResidue(ires);
-            if (residue_p) {
+            if (residue_p && ! is_water(residue_p)) {
                std::map<std::string, residue_spec_t>::const_iterator it =
                   specs_2.find(residue_key(chain_p, residue_p));
                if (it != specs_2.end())

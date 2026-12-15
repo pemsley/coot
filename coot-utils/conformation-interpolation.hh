@@ -41,6 +41,8 @@ namespace coot {
    //! with the same numbering - two conformations of one protein, say. Use a sequence
    //! or structure alignment instead when they do not.
    //!
+   //! Waters are excluded: their numbering does not put them in correspondence.
+   //!
    //! @return pairs of (residue of mol_1, residue of mol_2)
    std::vector<std::pair<residue_spec_t, residue_spec_t> >
    matching_residue_specs(mmdb::Manager *mol_1, mmdb::Manager *mol_2);
