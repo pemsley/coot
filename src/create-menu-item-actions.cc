@@ -498,6 +498,25 @@ void on_cif_dictionary_filechooser_dialog_response_gtk4(GtkDialog *dialog,
       char *file_name = g_file_get_path(file);
       int imol_enc = coot::protein_geometry::IMOL_ENC_ANY;
 
+      // which molecule does this dictionary refer to? The options are "any" and
+      // the molecule numbers of the model molecules (see import_cif_dictionary_action())
+      const char *m = gtk_file_chooser_get_choice(GTK_FILE_CHOOSER(dialog), "dictionary-molecule");
+      if (m) {
+         std::string sm(m);
+         if (sm != "any") {
+            try {
+               int imol = coot::util::string_to_int(sm);
+               if (is_valid_model_molecule(imol))
+                  imol_enc = imol;
+               else
+                  logger.log(log_t::WARNING, "Dictionary import: not a valid model molecule:", sm);
+            }
+            catch (const std::runtime_error &e) {
+               logger.log(log_t::WARNING, "Dictionary import: failed to parse molecule choice:", sm);
+            }
+         }
+      }
+
       bool create_ligand = false;
       const char *r = gtk_file_chooser_get_choice(GTK_FILE_CHOOSER(dialog), "create-molecule");
       if (r) {
@@ -532,6 +551,32 @@ void import_cif_dictionary_action(G_GNUC_UNUSED GSimpleAction *simple_action,
    const gchar *labels[]  = {"No Instance", "Create New Instance", NULL};
    const gchar *options[] = {"no-instance", "create-new-instance", NULL};
    gtk_file_chooser_add_choice(GTK_FILE_CHOOSER(dialog), "create-molecule", "Create Molecule", options, labels);
+
+   // The molecule to which this dictionary refers: "All Molecules" (IMOL_ENC_ANY, the default)
+   // or one of the model molecules.
+   // on_cif_dictionary_filechooser_dialog_response_gtk4() reads this choice.
+   {
+      std::vector<std::string> mol_options = {"any"};
+      std::vector<std::string> mol_labels  = {"All Molecules"};
+      for (int imol=0; imol<graphics_info_t::n_molecules(); imol++) {
+         if (is_valid_model_molecule(imol)) {
+            std::string name = coot::util::file_name_non_directory(graphics_info_t::molecules[imol].name_);
+            mol_options.push_back(std::to_string(imol));
+            mol_labels.push_back(std::to_string(imol) + ": " + name);
+         }
+      }
+      std::vector<const char *> mol_options_c;
+      std::vector<const char *> mol_labels_c;
+      for (const auto &o : mol_options) mol_options_c.push_back(o.c_str());
+      for (const auto &l : mol_labels)  mol_labels_c.push_back(l.c_str());
+      mol_options_c.push_back(nullptr);
+      mol_labels_c.push_back(nullptr);
+      // the strings are copied by add_choice
+      gtk_file_chooser_add_choice(GTK_FILE_CHOOSER(dialog), "dictionary-molecule", "Dictionary is for",
+                                  mol_options_c.data(), mol_labels_c.data());
+      gtk_file_chooser_set_choice(GTK_FILE_CHOOSER(dialog), "dictionary-molecule", "any");
+   }
+
    g_signal_connect(dialog, "response", G_CALLBACK(on_cif_dictionary_filechooser_dialog_response_gtk4), NULL);
    g_object_set_data(G_OBJECT(dialog), "auto_read_flag", GINT_TO_POINTER(FALSE));
    GtkFileFilter *filterselect = gtk_file_filter_new();
