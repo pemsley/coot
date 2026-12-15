@@ -2818,6 +2818,25 @@ public:
    //! @return the new molecule number (or -1 on no atoms selected)
    int copy_fragment_using_cid(int imol, const std::string &multi_cid);
 
+   //! Interpolate linearly between two conformations of a molecule
+   //!
+   //! Atoms are put in correspondence by chain, residue number and atom name, so the two
+   //! molecules must hold the same sequence with the same numbering. Only corresponded
+   //! atoms appear in the output.
+   //!
+   //! The frames are a path, not an ensemble: the intermediates are constructions and no
+   //! statistical weight attaches to any of them.
+   //!
+   //! @param imol_1 the molecule index of the first conformation
+   //! @param imol_2 the molecule index of the second conformation
+   //! @param n_frames the number of models to make, counting both endpoints (2 or more)
+   //! @param superpose_flag least-squares fit imol_2 onto imol_1 before interpolating.
+   //!        Note that this is a global fit - superposing on a rigid core is a job for
+   //!        the domain analysis.
+   //!
+   //! @return the molecule index of the new multi-model molecule (or -1 on failure)
+   int interpolate_conformations(int imol_1, int imol_2, unsigned int n_frames, bool superpose_flag);
+
    //! Copy a fragment given the multi_cid selection string for refinement
    //!
    //! Use this in preference to `copy_fragment_using_cid` when copying

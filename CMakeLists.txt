@@ -415,6 +415,7 @@ add_library(cootapi SHARED
             ${coot_src}/coot-utils/coot-coord-utils-glyco.cc
             ${coot_src}/coot-utils/coot-coord-utils-gemmi.cc
             ${coot_src}/coot-utils/coot-coord-utils.cc
+            ${coot_src}/coot-utils/conformation-interpolation.cc
             ${coot_src}/coot-utils/coot-coord-utils-mmdb-free.cc
             ${coot_src}/coot-utils/merge-molecules.cc
             ${coot_src}/coot-utils/texture-as-floats.cc

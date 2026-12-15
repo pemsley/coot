@@ -1,6 +1,7 @@
 
 #include "coot-utils/coot-coord-utils.hh"
 #include "coot-utils/atom-selection-container.hh"
+#include "coot-utils/conformation-interpolation.hh"
 #include "ideal/regularize-minimol.hh"
 #include "molecules-container.hh"
 
@@ -1050,4 +1051,45 @@ molecules_container_t::delete_all_hetgroups(int imol) {
       std::cout << "WARNING:: " << __FUNCTION__ << "(): not a valid model molecule " << imol << std::endl;
    }
    return n_deleted;
+}
+
+
+//! Interpolate linearly between two conformations of a molecule
+int
+molecules_container_t::interpolate_conformations(int imol_1, int imol_2, unsigned int n_frames,
+                                                 bool superpose_flag) {
+
+   int imol_new = -1;
+
+   if (! is_valid_model_molecule(imol_1)) {
+      std::cout << "WARNING:: " << __FUNCTION__ << "(): not a valid model molecule " << imol_1 << std::endl;
+      return imol_new;
+   }
+   if (! is_valid_model_molecule(imol_2)) {
+      std::cout << "WARNING:: " << __FUNCTION__ << "(): not a valid model molecule " << imol_2 << std::endl;
+      return imol_new;
+   }
+
+   mmdb::Manager *mol_1 = get_mol(imol_1);
+   mmdb::Manager *mol_2 = get_mol(imol_2);
+
+   std::vector<std::pair<coot::residue_spec_t, coot::residue_spec_t> > residue_correspondence =
+      coot::matching_residue_specs(mol_1, mol_2);
+
+   coot::interpolation_stats_t stats;
+   mmdb::Manager *mol_new = coot::interpolate_conformations(mol_1, mol_2, residue_correspondence,
+                                                            n_frames, superpose_flag, &stats);
+
+   if (mol_new) {
+      imol_new = molecules.size();
+      atom_selection_container_t asc = make_asc(mol_new);
+      std::string new_name = "interpolation-" + std::to_string(imol_1) + "-to-" + std::to_string(imol_2);
+      molecules.push_back(coot::molecule_t(asc, imol_new, new_name));
+      std::string m = stats.message + ": rmsd " + std::to_string(stats.rmsd) +
+                      ", max displacement " + std::to_string(stats.max_displacement) +
+                      " at " + stats.most_displaced_atom.format();
+      logger.log(log_t::INFO, logging::function_name_t(__FUNCTION__), m);
+   }
+
+   return imol_new;
 }
