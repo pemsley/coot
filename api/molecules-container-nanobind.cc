@@ -610,6 +610,10 @@ NB_MODULE(coot_headless_api, m) {
          &molecules_container_t::fourier_shell_correlation,
          nb::arg("imol_map_1"), nb::arg("imol_map_2"),
          get_docstring_from_xml("fourier_shell_correlation").c_str())
+    .def("fourier_shell_correlation_masked",
+         &molecules_container_t::fourier_shell_correlation_masked,
+         nb::arg("imol_map_1"), nb::arg("imol_map_2"), nb::arg("imol_map_mask"),
+         get_docstring_from_xml("fourier_shell_correlation_masked").c_str())
     .def("gaussian_surface_to_map_molecule",
          &molecules_container_t::gaussian_surface_to_map_molecule,
          nb::arg("imol"), nb::arg("cid"), nb::arg("sigma"),

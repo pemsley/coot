@@ -619,6 +619,38 @@ namespace coot {
       fsc(const clipper::Xmap<float> &xmap_1, const clipper::Xmap<float> &xmap_2,
           const clipper::Xmap<float> &xmap_mask);
 
+      //! \brief Fourier Shell Correlation between two maps, inside a mask, corrected for
+      //!        the effect of the mask by phase randomization
+      //!
+      //! This is the method of Chen et al. (2013) Ultramicroscopy 135, 24-35 (as used by
+      //! RELION's post-processing): the phases of both maps are randomized beyond the
+      //! resolution at which the FSC of the unmasked maps first falls below
+      //! fsc_for_phase_randomization. What then remains of the FSC of the masked
+      //! phase-randomized maps is due to the mask, and is removed:
+      //!
+      //! FSC_corrected = (FSC_masked - FSC_randomized_masked) / (1 - FSC_randomized_masked)
+      //!
+      //! At lower resolution than the phase randomization (and for its first 2 shells) the
+      //! result is the FSC of the masked maps. If the FSC of the unmasked maps never falls
+      //! below fsc_for_phase_randomization then there is no correction: the result is the
+      //! FSC of the masked maps.
+      //!
+      //! The random numbers have a fixed seed: the same maps give the same curve.
+      //!
+      //! \param xmap_1 the first map
+      //! \param xmap_2 the second map, on the same grid as the first
+      //! \param xmap_mask the mask, typically with values between 0 and 1 (and best with a
+      //!        soft edge). Both maps are multiplied by it. If it is not on the grid of the
+      //!        maps, its value at each grid point of the maps is found by linear interpolation.
+      //! \param fsc_for_phase_randomization the value of the FSC of the unmasked maps that
+      //!        sets the resolution beyond which the phases are randomized
+      //! \return as for fsc(), or an empty vector if the maps are not on the same grid
+      std::vector<std::pair<clipper::Resolution, double> >
+      fsc_masked_with_phase_randomization(const clipper::Xmap<float> &xmap_1,
+                                          const clipper::Xmap<float> &xmap_2,
+                                          const clipper::Xmap<float> &xmap_mask,
+                                          float fsc_for_phase_randomization = 0.8f);
+
       //! \brief Mask a map by another map
       //!
       //! \param xmap the map to be masked
