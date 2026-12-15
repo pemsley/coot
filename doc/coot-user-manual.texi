@@ -468,10 +468,14 @@ behaviour.
   The directory that contains the
   splash screen image and the GTK+ application resources.
 @item @env{COOT_BACKUP_DIR} 
-  The directory to which backup are
-  written (if it exists as a directory).  If it is not, then backups
-  are written to the current directory (the directory in which coot
-  was started).
+  The directory to which backups are written.  It is used only if it
+  already exists as a directory - Coot does not create it.  If this
+  variable is unset (or does not point to an existing directory) then
+  backups are written to @t{coot-backup} in Coot's XDG cache directory,
+  that is @t{$XDG_CACHE_HOME/coot-backup}, which by default is
+  @t{$HOME/.cache/Coot/coot-backup}.  Should that directory be neither
+  present nor creatable, @t{coot-backup} in your home directory is used
+  instead.
 @end itemize
   
 And of course the Python extension language environment variable is used too:
@@ -544,7 +548,8 @@ Coot might crash on you - it shouldn't.
 @cindex crash recovery
 Whenever Coot manipulates the model, it saves a backup pdb file.
 There are backup files in
-the directory @t{coot-backup} @footnote{COOT_BACKUP_DIR is used
+the directory @t{coot-backup} in Coot's XDG cache directory, by default
+@t{$HOME/.cache/Coot/coot-backup} @footnote{COOT_BACKUP_DIR is used
   in preference if set}. You can recover the session (until the last
 edit) by reading in the pdb file that you started with last time and
 then use @command{File -> Recover Session@dots{}}.
@@ -1239,7 +1244,8 @@ circumstances @footnote{for example, if coot crashes.} in which you
 wish to restore from a backup but can't get it by the ``Undo''
 mechanism described above.  In that case, start coot as normal and
 then open the (typically most recent) coordinates file in the
-directory @code{coot-backup} (or the directory pointed to the
+directory @code{coot-backup} in Coot's XDG cache directory, by default
+@code{$HOME/.cache/Coot/coot-backup} (or the directory pointed to the
 environment variable @code{COOT_BACKUP_DIR} if it was set) .
 This file should contain your most recent edits.  In such a case, it
 is sensible for neatness purposes to immediately save the coordinates
