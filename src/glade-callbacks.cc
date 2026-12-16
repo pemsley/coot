@@ -2910,8 +2910,15 @@ extern "C" G_MODULE_EXPORT
 void
 on_geometry_distance_togglebutton_toggled(GtkToggleButton *togglebutton,
                                           gpointer         user_data) {
-  if (gtk_toggle_button_get_active(togglebutton))
+  if (gtk_toggle_button_get_active(togglebutton)) {
     do_distance_define();
+  } else {
+    // the user has turned off the button (or the distance was completed)
+    // so don't treat the next atom pick as part of a distance
+    graphics_info_t::in_distance_define = 0;
+    graphics_info_t::pick_pending_flag = 0;
+    graphics_info_t::normal_cursor();
+  }
 
 }
 
