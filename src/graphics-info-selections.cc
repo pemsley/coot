@@ -30,17 +30,18 @@
 
 #define ENABLE_NLS
 #include "graphics-info.h"
+#include "molecular-mesh-generator.hh"
 
 namespace {
 
-   float rotamer_outlier_threshold(const std::string &res_name) {
-      static const std::map<std::string, float> thresholds = {
-         {"VAL", 20.0}, {"THR", 20.0}, {"SER", 20.0}, {"CYS", 20.0}, {"PRO", 20.0},
-         {"PHE", 10.0}, {"TYR", 10.0}, {"ASP", 10.0}, {"ASN", 10.0}, {"HIS", 10.0}, {"TRP", 10.0},
-         {"GLU", 5.0}, {"GLN", 5.0}, {"MET", 5.0}, {"ILE", 5.0}, {"LEU", 5.0},
-         {"LYS", 2.5}, {"ARG", 2.5} };
-      auto it = thresholds.find(res_name);
-      return it == thresholds.end() ? 5.0 : it->second;
+   bool models_drawn_changed() {
+      static std::vector<bool> last;
+      std::vector<bool> now(graphics_info_t::molecules.size());
+      for (unsigned int i=0; i<now.size(); i++)
+         now[i] = graphics_info_t::molecules[i].draw_it;
+      if (now == last) return false;
+      last = now;
+      return true;
    }
 
    bool selection_residue_property(const std::string &property, int imol, std::set<mmdb::Residue *> &residues,
@@ -51,7 +52,7 @@ namespace {
       if (property == "Ramachandran outliers") {
          coot::rama_score_t rs = m.get_all_molecule_rama_score();
          for (const auto &scored : rs.scores)
-            if (scored.residue_this && scored.score < 0.02) {
+            if (scored.residue_this && scored.score < 0.003) {
                mmdb::Residue *r = m.get_residue(scored.res_spec);
                if (r) residues.insert(r);
             }
@@ -61,7 +62,7 @@ namespace {
          coot::rotamer_graphs_info_t rotamers = g.rotamer_graphs(imol);
          for (const auto &info : rotamers.info) {
             mmdb::Residue *r = m.get_residue(coot::residue_spec_t(info.chain_id, info.resno, info.inscode));
-            if (r && info.probability >= 0.0 && info.probability < rotamer_outlier_threshold(r->GetResName()))
+            if (r && info.rotamer_name != "Missing Atoms" && info.probability >= 0.0 && info.probability < 1.0)
                residues.insert(r);
          }
          return true;
@@ -70,7 +71,7 @@ namespace {
          coot::atom_overlaps_container_t overlaps(m.atom_sel.mol, imol, graphics_info_t::Geom_p(), false, 0.5, 0.25);
          overlaps.make_all_atom_overlaps();
          for (const auto &o : overlaps.overlaps)
-            if (!o.is_h_bond && o.overlap_volume > 1.0) {
+            if (!o.is_h_bond && o.overlap_volume >= 1.2) {
                residues.insert(o.atom_1->GetResidue());
                residues.insert(o.atom_2->GetResidue());
             }
@@ -315,6 +316,10 @@ graphics_info_t::molecule_changed_for_selections(int imol) {
 void
 graphics_info_t::draw_selection_halos(stereo_eye_t eye) {
 
+   if (selection_style != "halos") return;
+   if (models_drawn_changed())
+      selection_halos_need_update = true;
+
    if (selection_halos_need_update) {
       std::vector<Instanced_Markup_Mesh_attrib_t> halos;
       glm::vec4 colour(selection_halo_colour, 0.45f);
@@ -354,6 +359,64 @@ graphics_info_t::draw_selection_halos(stereo_eye_t eye) {
    mesh_for_selection_halos.draw(&shader_for_selection_halos, mvp, model_rotation, lights, eye_position,
                                  bg_col, shader_do_depth_fog_flag);
    glDepthMask(GL_TRUE);
+}
+
+void
+graphics_info_t::draw_selection_outline(stereo_eye_t eye) {
+
+   if (selection_style != "outline") return;
+   if (models_drawn_changed())
+      selection_halos_need_update = true;
+
+   if (selection_halos_need_update) {
+      std::vector<s_generic_vertex> vertices;
+      std::vector<g_triangle> triangles;
+      auto it = named_selections.find(current_selection_name);
+      if (it != named_selections.end()) {
+         for (const auto &item : it->second.atoms) {
+            int imol = item.first;
+            if (! is_valid_model_molecule(imol)) continue;
+            if (! molecules[imol].draw_it) continue;
+            std::vector<mmdb::Atom *> atoms = named_selection_atoms(current_selection_name, imol);
+            if (atoms.empty()) continue;
+            mmdb::Manager *mol = molecules[imol].atom_sel.mol;
+            int selhnd = mol->NewSelection();
+            for (mmdb::Atom *at : atoms)
+               mol->SelectAtom(selhnd, at, mmdb::SKEY_OR);
+            int model_number = atoms[0]->GetModelNum();
+            molecular_mesh_generator_t mmg;
+            std::pair<std::vector<s_generic_vertex>, std::vector<g_triangle> > p =
+               mmg.get_molecular_triangles_mesh_for_atom_selection(imol, mol, model_number, selhnd, Geom_p(), 9,
+                                                                   molecules[imol].atom_radius_scale_factor);
+            mol->DeleteSelection(selhnd);
+            unsigned int idx_base = vertices.size();
+            unsigned int idx_tri_base = triangles.size();
+            vertices.insert(vertices.end(), p.first.begin(), p.first.end());
+            triangles.insert(triangles.end(), p.second.begin(), p.second.end());
+            for (unsigned int i=idx_tri_base; i<triangles.size(); i++)
+               triangles[i].rebase(idx_base);
+         }
+      }
+      mesh_for_selection_outline.clear();
+      if (! vertices.empty()) {
+         mesh_for_selection_outline.import(vertices, triangles);
+         Material mat;
+         mesh_for_selection_outline.setup(mat);
+      }
+      selection_halos_need_update = false;
+   }
+
+   if (mesh_for_selection_outline.empty()) return;
+
+   glm::mat4 mvp = get_molecule_mvp(eye);
+   std::map<unsigned int, lights_info_t> dummy_lights;
+   glm::vec3 eye_position = graphics_info_t::eye_position;
+   glm::mat4 model_rotation = get_model_rotation();
+   glm::vec4 bg_col(background_colour, 1.0);
+   auto ccrc = RotationCentre();
+   glm::vec3 rc(ccrc.x(), ccrc.y(), ccrc.z());
+   mesh_for_selection_outline.draw(&shader_for_outline_of_active_residue, eye, mvp, model_rotation, dummy_lights,
+                                   eye_position, rc, 1.0f, bg_col, false, false, false);
 }
 
 bool

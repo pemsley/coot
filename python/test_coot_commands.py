@@ -216,6 +216,18 @@ class _FakeSettings(_FakeCootFull):
     def set_default_bond_thickness(self, t):
         self.settings["bond_thickness"] = t
 
+    def preferences_internal_change_value_int(self, preference, value):
+        self.settings.setdefault("preferences", {})[preference] = value
+
+    def preferences_internal_change_value_float(self, preference, value):
+        self.settings.setdefault("preferences", {})[preference] = value
+
+    def save_preferences(self):
+        self.settings["saved"] = self.settings.get("saved", 0) + 1
+
+    def use_graphics_interface_state(self):
+        return 1
+
     def get_default_bond_thickness(self):
         return self.settings.get("bond_thickness", 5)
 
@@ -320,7 +332,7 @@ class _FakeValidation(_FakeCootFull):
         # summaries have to format. The old fake had it as a bare string, so
         # the raw list Coot actually returns was never exercised.
         return [0, 0, 0, 0, 0, [
-            [[-60.0, -40.0], ["A", 45, ""], 0.01, ["GLY", "LEU", "SER"]],
+            [[-60.0, -40.0], ["A", 45, ""], 0.001, ["GLY", "LEU", "SER"]],
             [[-70.0, 140.0], ["A", 46, ""], 0.50, ["LEU", "SER", "VAL"]],
         ]]
 
@@ -348,7 +360,7 @@ class _FakeValidation(_FakeCootFull):
         ]
 
     def rotamer_graphs_py(self, imol):
-        return [["A", 45, "", 1.2, "mt"], ["A", 46, "", 88.0, "m"]]
+        return [["A", 45, "", 0.6, "mt"], ["A", 46, "", 88.0, "m"]]
 
     def cis_peptides_py(self, imol):
         # [residue_spec_1, residue_spec_2, omega in degrees]
@@ -445,7 +457,7 @@ def test_completion_options_are_coloured_by_kind():
         line = cli.complete_command("background ")
         assert "\033[38;2;255;0;0mred\033[0m" in line and "  white  " in line
         assert cli.complete_command("show ") == \
-            "show \nenvironment  map  maps  model  models  only  ribbons  surface  symmetry  unit"
+            "show \ncontact  environment  map  maps  model  models  only  ribbons  surface  symmetry  unit"
 
 
 def test_tab_after_go_to_blob_lists_the_blobs_found():
@@ -476,6 +488,7 @@ def test_plural_show_and_hide_act_on_all_or_the_listed_ones():
         def is_valid_map_molecule(self, i): return 1 if i in (1, 3, 4) else 0
         def set_map_displayed(self, imol, state): self.displayed[("map", imol)] = state
         def set_mol_displayed(self, imol, state): self.displayed[("model", imol)] = state
+        def set_mol_active(self, imol, state): self.displayed[("active", imol)] = state
     fake = _Shown()
     with _use_coot(fake, display_mod):
         assert cli.run_command("hide maps") == "Hiding all 3 maps (1, 3 and 4)"
@@ -484,6 +497,7 @@ def test_plural_show_and_hide_act_on_all_or_the_listed_ones():
         assert [fake.displayed[("map", i)] for i in (1, 3, 4)] == [1, 0, 1]
         assert cli.run_command("hide all models") == "Hiding all 2 models (0 and 2)"
         assert cli.run_command("show models 2") == "Showing model 2"
+        assert fake.displayed[("active", 0)] == 0 and fake.displayed[("active", 2)] == 1
         assert cli.run_command("show maps 1, 2") == \
             "Error: 2 is not a map - loaded maps: 1, 3, 4"
         assert cli.run_command("hide map 3") == "Hiding map 3"
@@ -860,7 +874,8 @@ def test_find_blobs_takes_the_map_before_or_after_the_cut_off():
 
 def test_merge_puts_models_into_the_base_model():
     fake = _FakeCootFull()
-    fake.merge_molecules_py = lambda sources, base: fake.search.__setitem__("merge", (sources, base))
+    fake.merge_molecules_py = lambda sources, base: fake.search.__setitem__("merge", (sources, base)) or [1, base]
+    fake.graphics_draw = lambda: None
     with _use_coot(fake, models_mod):
         assert cli.run_command("merge model 2 into model 0") == "Merged model 2 into model 0"
         assert fake.search["merge"] == ([2], 0)
@@ -873,17 +888,18 @@ def test_superpose_onto_itself_errors():
     assert "onto itself" in cli.run_command("superpose model 2 onto model 2")
 
 
-def test_add_monomer_moves_it_to_the_centre():
+def test_add_monomer_falls_back_to_the_pdbe():
     class _Monomer:
-        moved = None
-        def get_monomer(self, comp_id): return 3
-        def rotation_centre_position(self, i): return [10.0, 20.0, 30.0][i]
-        def molecule_centre_internal(self, imol, i): return [1.0, 2.0, 3.0][i]
-        def translate_molecule_by(self, imol, x, y, z): self.moved = (imol, x, y, z)
+        network = None
+        def get_monomer(self, comp_id): return -1
+        def is_valid_model_molecule(self, imol): return imol == 3
+        def get_monomer_molecule_by_network_and_dict_gen(self, comp_id):
+            self.network = comp_id
+            return 3
     fake = _Monomer()
     with _use_coot(fake, model_edit_mod):
         assert cli.run_command("add monomer SO4 here") == "Added SO4 as model 3 at the centre"
-    assert fake.moved == (3, 9.0, 18.0, 27.0)
+    assert fake.network == "SO4"
 
 
 def test_fit_ligand_unknown_code_errors():
@@ -901,6 +917,7 @@ def test_scalar_settings_round_trip():
     with _use_coot(fake, settings_mod):
         assert "Set bond thickness to 4" in cli.run_command("set bond thickness to 4")
         assert fake.settings["bond_thickness"] == 4
+        assert fake.settings["preferences"][8] == 4 and fake.settings["saved"] == 1
         assert cli.run_command("get the bond thickness") == "Bond thickness is 4"
         assert cli.run_command("get bond thickness") == "Bond thickness is 4"
 
@@ -1621,12 +1638,12 @@ def test_rotamer_bands_depend_on_the_residue_type():
         return ResidueScore(0, "A", 1, "", res_name, score, None, 0).rotamer_band
 
     assert band("VAL", 40.0) == "favoured"     # skill: good
-    assert band("VAL", 5.0) == "outlier"       # skill: terrible
+    assert band("VAL", 5.0) == "allowed"
     assert band("LEU", 30.0) == "favoured"     # skill: good
     assert band("ARG", 5.0) == "favoured"      # skill: good
-    assert band("ARG", 0.5) == "outlier"       # skill: poor
-    # The same number means opposite things for different types - which is the
-    # whole point, and what a single threshold cannot express.
+    assert band("ARG", 0.5) == "outlier"       # skill: poor, and below Coot's 1% outlier cut-off
+    assert band("VAL", 0.5) == "outlier"
+    # Favoured depends on the type even though the outlier cut-off does not.
     assert band("VAL", 5.0) != band("ARG", 5.0)
     # An unknown type (a modified residue) gets the middle of the range rather
     # than being flagged or excused on no evidence.
@@ -1639,8 +1656,9 @@ def test_score_residue_reports_the_thresholds_it_used():
     fake = _FakeFitting({"start": (0.2, 12.0)}, res_name="ARG")
     with _fitting(fake):
         out = cli.run_command("score residue A/45")
-    assert "for ARG outlier is below 2.5%" in out
-    assert "do not compare them across types" in out
+    assert "outlier is below 1% as in Coot's validation" in out
+    assert "for ARG favoured is 5% or more" in out
+    assert "do not compare scores across types" in out
 
 
 def test_score_residue_says_when_there_is_no_rotamer():
@@ -1932,7 +1950,7 @@ def test_refine_sphere_uses_coots_sphere_refine_for_one_residue():
     fake.imol_refinement_map = lambda: 1
     fake.refinement_immediate_replacement_state = lambda: 0
     fake.set_go_to_atom_from_res_spec_py = lambda spec: fake.calls.append(("go_to", spec)) or 1
-    fake._ATOMS = dict(fake._ATOMS, **{"residues within 5 A of (site)": fake._ATOMS["pocket"]})
+    fake._ATOMS = dict(fake._ATOMS, **{"residues within 4.3 A of (site)": fake._ATOMS["pocket"]})
     with _use_coot(fake, selection_mod, refine_mod):
         assert cli.run_command("refine sphere around lig") == "Refined the sphere around A/101 of model 0"
         assert ("go_to", ["A", 101, ""]) in fake.calls and ("rsr_sphere_refine", ()) in fake.calls

@@ -1294,12 +1294,22 @@ molecular_mesh_generator_t::get_molecular_triangles_mesh_for_active_residue(int 
       return selhnd;
    };
 
-   coot::residue_spec_t res_spec(residue_p); // pass the spec!
-   // int selhnd = mol->NewSelection(); // d
-   // res_spec.select_atoms(mol, selhnd, mmdb::SKEY_NEW);
-   // replace asc innards with the atoms of the residue selection
+   int selhnd = construct_selection(mol, range, selection_mode, residue_p);
+   std::pair<std::vector<s_generic_vertex>, std::vector<g_triangle> > mesh =
+      get_molecular_triangles_mesh_for_atom_selection(imol, mol, model_number, selhnd, geom_in,
+                                                      bond_width, atom_radius_to_bond_width_ratio);
+   mol->DeleteSelection(selhnd);
+   return mesh;
+}
+
+std::pair<std::vector<s_generic_vertex>, std::vector<g_triangle> >
+molecular_mesh_generator_t::get_molecular_triangles_mesh_for_atom_selection(int imol, mmdb::Manager *mol,
+                                                                            int model_number, int selhnd,
+                                                                            const coot::protein_geometry *geom_in,
+                                                                            int bond_width,
+                                                                            float atom_radius_to_bond_width_ratio) {
+
    atom_selection_container_t asc = make_asc(mol);
-   int selhnd = construct_selection(mol, range, selection_mode, residue_p); // selection is deleted below
    int n_selected_atoms = 0;
    mmdb::PAtom *atom_selection;
    mol->GetSelIndex(selhnd, atom_selection, n_selected_atoms);
@@ -1418,8 +1428,6 @@ molecular_mesh_generator_t::get_molecular_triangles_mesh_for_active_residue(int 
                               model_number, "");
 
    auto bonds_box = bonds.make_graphical_bonds();
-
-   mol->DeleteSelection(selhnd);
 
    std::vector<glm::vec4> atom_colour_vector(bonds_box.num_colours); // colour is not used to display the outline, but *is* used
                                                                      // to generate the vertices

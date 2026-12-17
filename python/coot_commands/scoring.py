@@ -31,19 +31,18 @@ except ImportError:
     coot = None
 
 
-# Rotamer probability bands, as percentages.  What counts as a bad rotamer
-# depends on the residue type: arginine's *best possible* score is about 9%,
-# where valine's is about 73%.  Grouping is by how many rotamers a residue type
-# has - not strictly by chi count.
+
+ROTAMER_OUTLIER = 1.0
+
 _ROTAMER_BANDS = (
-    (("VAL", "THR", "SER", "CYS", "PRO"),               20.0, 40.0),
-    (("PHE", "TYR", "ASP", "ASN", "HIS", "TRP"),        10.0, 20.0),
-    (("GLU", "GLN", "MET", "ILE", "LEU"),                5.0, 10.0),
-    (("LYS", "ARG"),                                     2.5,  5.0),
+    (("VAL", "THR", "SER", "CYS", "PRO"),               ROTAMER_OUTLIER, 40.0),
+    (("PHE", "TYR", "ASP", "ASN", "HIS", "TRP"),        ROTAMER_OUTLIER, 20.0),
+    (("GLU", "GLN", "MET", "ILE", "LEU"),                ROTAMER_OUTLIER, 10.0),
+    (("LYS", "ARG"),                                     ROTAMER_OUTLIER,  5.0),
 )
 
 # For a residue type not listed above: the middle of the range.
-DEFAULT_ROTAMER_BAND = (5.0, 10.0)
+DEFAULT_ROTAMER_BAND = (ROTAMER_OUTLIER, 10.0)
 
 
 def rotamer_band_for(res_name: str) -> Tuple[float, float]:
@@ -140,10 +139,10 @@ class ResidueScore:
             return ("rotamer 0% - matches no library rotamer (an outlier, or "
                     "the side chain has missing atoms);")
         outlier, favoured = self.thresholds
-        return (f"rotamer {self.rotamer:.2f}% ({self.rotamer_band}; for "
-                f"{self.res_name} outlier is below {outlier:g}% and favoured "
-                f"is {favoured:g}% or more - these depend on the residue "
-                f"type, so do not compare them across types);")
+        return (f"rotamer {self.rotamer:.2f}% ({self.rotamer_band}; outlier is "
+                f"below {outlier:g}% as in Coot's validation, and for {self.res_name} "
+                f"favoured is {favoured:g}% or more - favoured depends on the "
+                f"residue type, so do not compare scores across types);")
 
     def _density_phrase(self) -> str:
         if self.density is None:

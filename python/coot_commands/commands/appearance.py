@@ -74,6 +74,8 @@ def _call(name: str, *args) -> None:
 def set_fancy_lighting(state: Optional[str] = None) -> str:
     """Enable or disable the fancy (per-fragment) lighting shader."""
     on = _on(state)
+    if on:
+        _call("set_use_simple_lines_for_model_molecules", 0)
     _call("set_use_fancy_lighting", on)
     return f"Fancy lighting {'on' if on else 'off'}"
 
@@ -103,6 +105,8 @@ def set_fog(state: Optional[str] = None) -> str:
 def set_outline(state: Optional[str] = None) -> str:
     """Turn the silhouette outline effect on or off."""
     on = _on(state)
+    if on:
+        _call("set_use_depth_blur", 0)
     _call("set_use_outline", on)
     return f"Outline {'on' if on else 'off'}"
 
@@ -241,6 +245,8 @@ def set_shadow_resolution(value: str) -> str:
 def set_depth_of_field(state: Optional[str] = None) -> str:
     """Turn depth-of-field (focus) blur on or off."""
     on = _on(state)
+    if on:
+        _call("set_use_outline", 0)
     _call("set_use_depth_blur", on)
     return f"Depth of field {'on' if on else 'off'}"
 

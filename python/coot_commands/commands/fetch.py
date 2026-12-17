@@ -18,7 +18,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, Callable
 
 from coot_commands.registry import command
 from coot_commands.types import ArgType, CommandError
@@ -31,30 +31,20 @@ except ImportError:
 CATEGORY = "Files & models"
 
 
-def _get_ebi() -> Any:
-    """Import the get_ebi helper module, or raise a readable error."""
-    try:
-        import get_ebi
-        return get_ebi
-    except ImportError as e:
-        raise CommandError(f"fetch is unavailable ({e})")
-
-
-def _report(code: str, result: Any, what: str) -> str:
-    """Turn a get_ebi return value into a user message.
-
-    The helpers return a molecule number, a list of molecule numbers, or
-    ``False`` on failure.
-    """
+def _fetched(code: str, what: str, fetch: Callable[[], Any]) -> str:
+    """Run *fetch* and report the molecules it added."""
+    if coot is None:
+        raise CommandError("fetch is unavailable (the Coot API is not loaded)")
+    before = coot.graphics_n_molecules()
+    fetch()
+    added = [i for i in range(before, coot.graphics_n_molecules()) if coot.is_valid_model_molecule(i)
+             or coot.is_valid_map_molecule(i)]
     code = code.upper()
-    if result is False or result is None:
+    if not added:
         return f"Could not fetch {code} ({what})"
-    if isinstance(result, (list, tuple)):
-        loaded = [m for m in result if isinstance(m, int) and m >= 0]
-        return f"Fetched {code} ({what}) into molecules {loaded}"
-    if isinstance(result, int) and result >= 0:
-        return f"Fetched {code} ({what}) as model {result}"
-    return f"Fetched {code} ({what})"
+    if len(added) == 1:
+        return f"Fetched {code} ({what}) as molecule {added[0]}"
+    return f"Fetched {code} ({what}) into molecules {added}"
 
 
 @command(template="fetch {code=\\w{4,}} [from] pdb-redo",
@@ -64,8 +54,7 @@ def _report(code: str, result: Any, what: str) -> str:
          notes="Fetches the re-refined model and maps from PDB-REDO.")
 def fetch_pdb_redo(code: str) -> str:
     """Fetch a re-refined model and maps from PDB-REDO."""
-    result = _get_ebi().get_pdb_redo(code.lower())
-    return _report(code, result, "PDB-REDO")
+    return _fetched(code, "PDB-REDO", lambda: coot.fetch_pdb_redo(code.lower()))
 
 
 @command(template="fetch [pdb] {code=\\w{4,}} and map",
@@ -77,8 +66,15 @@ def fetch_pdb_redo(code: str) -> str:
                "Electron Density Server (EDS).")
 def fetch_pdb_and_map(code: str) -> str:
     """Fetch coordinates and maps (via EDS)."""
-    result = _get_ebi().get_eds_pdb_and_mtz(code.lower())
-    return _report(code, result, "PDB + map")
+    def fetch() -> None:
+        coot.network_get_accession_code_entity(code.lower(), 0)
+        coot.network_get_accession_code_entity(code.lower(), 1)
+    before = coot.graphics_n_molecules() if coot is not None else 0
+    result = _fetched(code, "PDB + map", fetch)
+    if coot is not None and not any(coot.is_valid_map_molecule(i)
+                                    for i in range(before, coot.graphics_n_molecules())):
+        result += " - but no map was available"
+    return result
 
 
 @command(template="fetch [pdb] {code=\\w{4,}}",
@@ -89,8 +85,7 @@ def fetch_pdb_and_map(code: str) -> str:
                "fetch maps, or \"from pdb-redo\" for the re-refined version.")
 def fetch_pdb(code: str) -> str:
     """Fetch coordinates from the PDBe."""
-    result = _get_ebi().get_ebi_pdb(code.lower())
-    return _report(code, result, "PDB")
+    return _fetched(code, "PDB", lambda: coot.network_get_accession_code_entity(code.lower(), 0))
 
 
 @command(template="fetch [monomer] {code=\\w{3}}",
@@ -102,4 +97,7 @@ def fetch_pdb(code: str) -> str:
                "Four-or-more character codes are treated as PDB accessions.")
 def fetch_monomer(code: str) -> str:
     """Fetch a monomer from the CCD dictionary."""
-    return _report(code, coot.get_monomer(code.upper()), "monomer")
+    def fetch() -> None:
+        if not coot.is_valid_model_molecule(coot.get_monomer(code.upper())):
+            coot.get_monomer_molecule_by_network_and_dict_gen(code.upper())
+    return _fetched(code, "monomer", fetch)

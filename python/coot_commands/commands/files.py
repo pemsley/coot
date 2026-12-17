@@ -33,6 +33,7 @@ except ImportError:
 CATEGORY = "Files & models"
 
 _COORD_EXTS = (".pdb", ".ent", ".cif", ".mmcif", ".pdbx")
+_PDBQT_EXTS = (".pdbqt",)
 _MAP_EXTS = (".map", ".ccp4", ".mrc")
 _MTZ_EXTS = (".mtz",)
 _GLOB_CHARS = "*?["
@@ -84,6 +85,12 @@ def _load_one(path: str) -> str:
             raise CommandError(f"could not read coordinates from {path}")
         return f"Loaded {base} as model {imol} ({_name(imol)})"
 
+    if ext in _PDBQT_EXTS:
+        imol = coot.read_pdbqt(path)
+        if imol < 0:
+            raise CommandError(f"could not read coordinates from {path}")
+        return f"Loaded {base} as model {imol} ({_name(imol)})"
+
     if ext in _MAP_EXTS:
         imol = coot.handle_read_ccp4_map(path, 0)
         if imol < 0:
@@ -91,6 +98,11 @@ def _load_one(path: str) -> str:
         return f"Loaded {base} as map {imol}"
 
     if ext in _MTZ_EXTS:
+        if not coot.mtz_file_has_phases_p(path):
+            if not coot.use_graphics_interface_state():
+                raise CommandError(f"{base} has no map coefficients")
+            coot.manage_column_selector(path)
+            return f"{base} has no map coefficients - pick the columns in the column selector"
         imols = coot.auto_read_make_and_draw_maps(path)
         loaded = [m for m in imols if isinstance(m, int) and m >= 0]
         if not loaded:

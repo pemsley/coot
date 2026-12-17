@@ -39,7 +39,8 @@ CATEGORY = "Files & models"
          category=CATEGORY,
          arg_types={"sources": ArgType.MODEL, "target": ArgType.MODEL},
          notes="Copies the listed models into the base model (the one after 'into'), which "
-               "keeps its number; the merged models stay loaded as they were.")
+               "keeps its number; the merged models are hidden and made inactive, as File > Merge "
+               "Molecules does.")
 def merge_models(sources: str, target: str) -> str:
     """Merge models into a base model."""
     base = require_model(as_int(target, "model number"))
@@ -47,7 +48,10 @@ def merge_models(sources: str, target: str) -> str:
     if base in merged:
         raise CommandError(f"cannot merge model {base} into itself")
     if coot is not None:
-        coot.merge_molecules_py(merged, base)
+        result = coot.merge_molecules_py(merged, base)
+        if not (isinstance(result, (list, tuple)) and result and result[0]):
+            raise CommandError(f"could not merge into model {base}")
+        coot.graphics_draw()
     names = ", ".join(str(m) for m in merged[:-1]) + (" and " if len(merged) > 1 else "") + str(merged[-1])
     return f"Merged model{'s' if len(merged) > 1 else ''} {names} into model {base}"
 

@@ -269,6 +269,17 @@ PyObject *selection_halo_colour_py() {
 }
 #endif
 
+void set_selection_style(const std::string &style) {
+   if (style != "halos" && style != "outline") return;
+   graphics_info_t::selection_style = style;
+   graphics_info_t::selection_halos_need_update = true;
+   graphics_info_t::graphics_draw();
+}
+
+std::string selection_style() {
+   return graphics_info_t::selection_style;
+}
+
 std::string current_selection() {
    return graphics_info_t::current_selection_name;
 }

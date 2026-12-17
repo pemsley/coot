@@ -198,6 +198,9 @@ void coot_all_atom_contact_dots(int imol);
 //! \brief as above, but use the active molecule
 void coot_all_atom_contact_dots_active_molecule();
 
+//! \brief show (1) or hide (0) the contact dots, as the Atom Overlaps toolbar toggle does
+void set_show_contact_dots(int state);
+
 //! \brief set if all atom contact should ignore water-water interactions (default off)
 void set_all_atom_contact_dots_ignore_water(short int state);
 

@@ -98,6 +98,12 @@ void set_selection_halo_colour(float r, float g, float b);
 PyObject *selection_halo_colour_py();
 #endif
 
+//! \brief draw the current selection as "halos" (translucent balls) or "outline" (green outline)
+void set_selection_style(const std::string &style);
+
+//! \brief "halos" or "outline"
+std::string selection_style();
+
 //! \brief the selection that the mouse edits and whose atoms are highlighted
 std::string current_selection();
 

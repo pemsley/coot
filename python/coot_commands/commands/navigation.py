@@ -33,25 +33,17 @@ CATEGORY = "Go to"
 
 
 def _step_residue(direction: str) -> str:
-    """Centre on the residue next to the active one, in *direction*.
-
-    ``direction`` is "next" or "previous".
-    """
+    """Centre on the next or previous residue, as space and shift-space do."""
     if coot is None:
         return f"Stepped to the {direction} residue"
+    step = coot.goto_next_atom_maybe_new if direction == "next" else coot.goto_previous_atom_maybe_new
+    before = coot.active_residue_py()
+    step()
     active = coot.active_residue_py()
-    if not active:
-        return "No active residue - centre on a model first"
-    imol, chain, resno, ins_code, atom_name = active[:5]
-    coot.set_go_to_atom_molecule(imol)
-    finder = (coot.goto_next_atom_maybe_py if direction == "next"
-              else coot.goto_prev_atom_maybe_py)
-    nxt = finder(chain, resno, ins_code, atom_name)
-    if not nxt:
+    if not active or (before and list(active[:4]) == list(before[:4])):
         return f"No {direction} residue"
-    n_chain, n_resno, _n_ins, n_atom = nxt
-    coot.set_go_to_atom_chain_residue_atom_name(n_chain, n_resno, n_atom)
-    return f"Centred on {n_chain}/{n_resno} of model {imol}"
+    imol, chain, resno = active[:3]
+    return f"Centred on {chain}/{resno} of model {imol}"
 
 
 @command(template="[go to] next [residue]",

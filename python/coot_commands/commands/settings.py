@@ -37,6 +37,24 @@ except ImportError:
 
 CATEGORY = "Settings"
 
+PREFERENCES_BONDS_THICKNESS = 8
+PREFERENCES_MAP_RADIUS = 10
+PREFERENCES_MAP_ISOLEVEL_INCREMENT = 11
+PREFERENCES_DIFF_MAP_ISOLEVEL_INCREMENT = 12
+PREFERENCES_MAP_SAMPLING_RATE = 13
+PREFERENCES_FONT_SIZE = 28
+
+
+def _save_preference(preference: int, value: Any) -> None:
+    """Record and save a preference, as the Preferences dialog does (src/coot-preferences.h)."""
+    if not coot.use_graphics_interface_state():
+        return
+    if isinstance(value, int):
+        coot.preferences_internal_change_value_int(preference, value)
+    else:
+        coot.preferences_internal_change_value_float(preference, float(value))
+    coot.save_preferences()
+
 def _read(getter: str) -> Optional[Any]:
     """Return the current value from a Coot getter, or ``None`` if unavailable."""
     if coot is None:
@@ -62,6 +80,7 @@ def set_bond_thickness(value: str) -> str:
     t = as_int(value, "bond thickness")
     if coot is not None:
         coot.set_default_bond_thickness(t)
+        _save_preference(PREFERENCES_BONDS_THICKNESS, t)
     _draw()
     return f"Set bond thickness to {t}"
 
@@ -89,6 +108,7 @@ def set_font_size(value: str) -> str:
     size = as_int(value, "font size")
     if coot is not None:
         coot.set_font_size(size)
+        _save_preference(PREFERENCES_FONT_SIZE, size)
     _draw()
     return f"Set font size to {size}"
 
@@ -117,6 +137,7 @@ def set_map_radius(value: str) -> str:
     r = as_float(value, "map radius")
     if coot is not None:
         coot.set_map_radius(r)
+        _save_preference(PREFERENCES_MAP_RADIUS, r)
     _draw()
     return f"Set map radius to {r:g} A"
 
@@ -148,6 +169,7 @@ def set_map_sampling_rate(value: str) -> str:
     rate = as_float(value, "map sampling rate")
     if coot is not None:
         coot.set_map_sampling_rate(rate)
+        _save_preference(PREFERENCES_MAP_SAMPLING_RATE, rate)
     return (f"Set map sampling rate to {rate:g} - this applies to maps read "
             "from now on; for a map that is already loaded, try "
             "'make a smoother copy of map N'")
@@ -178,6 +200,7 @@ def set_contour_step(value: str) -> str:
     step = as_float(value, "contour step")
     if coot is not None:
         coot.set_iso_level_increment(step)
+        _save_preference(PREFERENCES_MAP_ISOLEVEL_INCREMENT, step)
     return f"Set contour step to {step:g}"
 
 
@@ -206,6 +229,7 @@ def set_diff_contour_step(value: str) -> str:
     step = as_float(value, "difference map contour step")
     if coot is not None:
         coot.set_diff_map_iso_level_increment(step)
+        _save_preference(PREFERENCES_DIFF_MAP_ISOLEVEL_INCREMENT, step)
     return f"Set difference map contour step to {step:g}"
 
 
@@ -301,6 +325,32 @@ def get_halo_colour(**_: Optional[str]) -> str:
     if value is None:
         return "Halo colour is unavailable (no Coot API)"
     return f"Halo colour is {_colour_text(value)}"
+
+
+@command(template="set [the] selection style [to] {style=halos|outline}",
+         examples=["set the selection style to outline", "set selection style halos"],
+         category=CATEGORY,
+         arg_types={"style": ("halos", "outline")},
+         synonyms={"halos": ["balls", "spheres"], "outline": ["outlines"]},
+         notes="How the current selection is highlighted: translucent halos around its atoms "
+               "(the default), or a green outline like the one around the active residue.")
+def set_selection_style(style: str) -> str:
+    """Choose halos or an outline for the current selection."""
+    if coot is not None:
+        coot.set_selection_style(style)
+    return f"Set selection style to {style}"
+
+
+@command(template="get [the] selection style",
+         examples=["get the selection style"],
+         category=CATEGORY,
+         synonyms={"get": ["what's", "show"]})
+def get_selection_style(**_: Optional[str]) -> str:
+    """Report how the current selection is highlighted."""
+    value = _read("selection_style")
+    if value is None:
+        return "Selection style is unavailable (no Coot API)"
+    return f"Selection style is {value}"
 
 
 _UPDATING_NOTE = (

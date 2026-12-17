@@ -100,7 +100,7 @@ def _refine_or_regularise(sel: Optional[str], refine: bool, confirm: Optional[st
     return f"{'Refined' if refine else 'Regularised'} {res_mod.describe(by_model)}"
 
 
-SPHERE_RADIUS = 5.0
+SPHERE_RADIUS = 4.3
 
 
 @command(template="refine sphere [around|of|at] [{sel}] [{confirm=confirm}]",

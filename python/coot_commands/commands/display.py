@@ -47,6 +47,7 @@ def show_model(model: Optional[str] = None) -> str:
     imol = resolve_model(model)
     if coot is not None:
         coot.set_mol_displayed(imol, 1)
+        coot.set_mol_active(imol, 1)
     return f"Showing model {imol}"
 
 
@@ -61,6 +62,7 @@ def hide_model(model: Optional[str] = None) -> str:
     imol = resolve_model(model)
     if coot is not None:
         coot.set_mol_displayed(imol, 0)
+        coot.set_mol_active(imol, 0)
     return f"Hiding model {imol}"
 
 
@@ -121,7 +123,11 @@ def _set_displayed(numbers: Optional[str], models: bool, shown: bool) -> str:
     kind = "model" if models else "map"
     imols = _which(numbers, loaded_models() if models else loaded_maps(), kind)
     for imol in imols:
-        (coot.set_mol_displayed if models else coot.set_map_displayed)(imol, 1 if shown else 0)
+        if models:
+            coot.set_mol_displayed(imol, 1 if shown else 0)
+            coot.set_mol_active(imol, 1 if shown else 0)
+        else:
+            coot.set_map_displayed(imol, 1 if shown else 0)
     return f"{'Showing' if shown else 'Hiding'} {_named(imols, numbers, kind)}"
 
 

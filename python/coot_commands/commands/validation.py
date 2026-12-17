@@ -38,13 +38,13 @@ CATEGORY = "Check"
 LIST_LIMIT = 10
 SECTION_LIMIT = 5
 
-RAMA_OUTLIER = 0.02
-CLASH_VOLUME = 1.0
+RAMA_OUTLIER = 0.003
+CLASH_VOLUME = 1.2
 C_BETA_OUTLIER = 0.25
 WATER_CONTACTS = 5
-WATER_DISTANCE = 3.2
+WATER_DISTANCE = 2.7
 NEAREST_RADIUS = 6.0
-PEAK_LEVEL = 4.0
+PEAK_LEVEL = 5.6
 
 SCOPE_NOTE = ("Takes any selection (chain A, model 1, residues near the ligand); with none, "
               "the whole active model.")
@@ -299,7 +299,7 @@ def _rotamer_outliers(imol: int) -> List[Found]:
     out = []
     for chain, resno, ins, percent, rotamer in sorted(
             (e for e in entries if isinstance(e, (list, tuple)) and len(e) >= 5
-             and e[4] != "Missing Atoms"), key=lambda e: e[3]):
+             and e[4] != "Missing Atoms" and e[3] >= 0), key=lambda e: e[3]):
         name = _residue_name(imol, chain, resno, ins or "") or str(rotamer)
         if name in scoring.NO_ROTAMER:
             continue
@@ -312,7 +312,7 @@ def _rotamer_outliers(imol: int) -> List[Found]:
 
 def _clashes(imol: int) -> List[Found]:
     overlaps = [o for o in scoring.atom_overlaps(imol)
-                if not o.get("is-h-bond") and o.get("overlap-volume", 0) > CLASH_VOLUME]
+                if not o.get("is-h-bond") and o.get("overlap-volume", 0) >= CLASH_VOLUME]
     out = []
     for o in sorted(overlaps, key=lambda o: o.get("overlap-volume", 0), reverse=True):
         spec_1, spec_2 = o.get("atom-1-spec"), o.get("atom-2-spec")
@@ -426,9 +426,9 @@ def _crowded_waters(imol: int) -> List[Found]:
 
 RAMACHANDRAN = _Check("Ramachandran outlier", "Ramachandran outliers",
                       f"below {RAMA_OUTLIER * 100:g}% likely", "least likely first", _rama_outliers)
-ROTAMERS = _Check("rotamer outlier", "rotamer outliers", "below the outlier band for their type",
+ROTAMERS = _Check("rotamer outlier", "rotamer outliers", f"below {scoring.ROTAMER_OUTLIER:g}% likely",
                   "least likely first", _rotamer_outliers)
-CLASHES = _Check("clash", "clashes", f"overlaps above {CLASH_VOLUME:g} Å³, not counting H-bonds",
+CLASHES = _Check("clash", "clashes", f"overlaps of {CLASH_VOLUME:g} Å³ or more, not counting H-bonds",
                  "worst first", _clashes, numbered="clash")
 C_BETA = _Check("C-beta deviation", "C-beta deviations", f"above {C_BETA_OUTLIER} Å", "worst first",
                 _c_beta_outliers)
@@ -499,24 +499,23 @@ def _check_command(bases, example: str, notes: str, **extra):
 
 
 @_check_command("check ramachandran [outliers]", "check ramachandran",
-                "Lists residues in improbable regions of the Ramachandran plot (below 2% likely).")
+                f"Lists residues in improbable regions of the Ramachandran plot (below {RAMA_OUTLIER * 100:g}% likely).")
 def check_ramachandran(sel: Optional[str] = None, near: Optional[str] = None) -> str:
     """List Ramachandran outliers."""
     return _run(RAMACHANDRAN, _scoped(sel, near))
 
 
 @_check_command("check rotamer|rotamers [outliers]", "check rotamers",
-                "Lists side chains whose rotamer is below the outlier band for their residue type "
-                "(20% for Val Thr Ser Cys Pro, 10% for Phe Tyr Asp Asn His Trp, 2.5% for Lys Arg, "
-                "5% for the rest) - the same rule as the 'rotamer outliers' selection.")
+                f"Lists side chains whose rotamer is below {scoring.ROTAMER_OUTLIER:g}% likely - the same "
+                "rule as Validate > Validation Outliers and the 'rotamer outliers' selection.")
 def check_rotamers(sel: Optional[str] = None, near: Optional[str] = None) -> str:
     """List rotamer outliers."""
     return _run(ROTAMERS, _scoped(sel, near))
 
 
 @_check_command("check clash|clashes", "check clashes",
-                "Lists atom overlaps (steric clashes) larger than 1 Å³, not counting H-bonds - the "
-                "same rule as the 'clashes' selection - naming both atoms of each pair.",
+                f"Lists atom overlaps (steric clashes) of {CLASH_VOLUME:g} Å³ or more, not counting "
+                "H-bonds - the same rule as the 'clashes' selection - naming both atoms of each pair.",
                 synonyms={"clashes": ["atom overlaps", "overlaps"]})
 def check_clashes(sel: Optional[str] = None, near: Optional[str] = None) -> str:
     """List steric clashes (atom overlaps)."""
@@ -644,7 +643,7 @@ def find_blobs(model: Optional[str] = None, map: Optional[str] = None,
          notes="Lists peaks in the Fo-Fc difference map, strongest first, each with the residue "
                "it sits next to. Positive peaks are density the model is missing (atoms, waters, "
                "ligands); negative peaks are model where there is no density. Uses the first "
-               "difference map at 4 sigma unless told otherwise. " + ACTIVE_MODEL_NOTE)
+               f"difference map at {PEAK_LEVEL:g} sigma unless told otherwise. " + ACTIVE_MODEL_NOTE)
 def find_difference_map_peaks(model: Optional[str] = None, map: Optional[str] = None,
                               sigma: Optional[str] = None) -> str:
     """List positive and negative difference map peaks."""

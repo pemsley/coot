@@ -60,14 +60,24 @@ def _refinement_map() -> int:
          category=CATEGORY,
          arg_types=_SEL,
          synonyms={"replace": ["mutate"]},
-         notes="Mutates every residue of the selection to the given (1- or 3-letter) type." + _NOTE)
+         notes="Mutates every residue of the selection to the given (1- or 3-letter) type and, "
+               "when a refinement map is set, auto-fits the new side chain, as the Mutate menu "
+               "does." + _NOTE)
 def replace_residue(restype: str, sel: Optional[str] = None, confirm: Optional[str] = None) -> str:
-    """Mutate residues to another type."""
+    """Mutate residues to another type and auto-fit them."""
     target = restype.upper()
 
     def act(imol, chain, resno, ins):
         coot.mutate(imol, chain, resno, ins, target)
-        return f"Mutated {res_mod.name((chain, resno, ins))} of model {imol} to {target}"
+        where = f"{res_mod.name((chain, resno, ins))} of model {imol}"
+        imol_map = coot.imol_refinement_map()
+        if imol_map < 0:
+            return f"Mutated {where} to {target}"
+        coot.auto_fit_best_rotamer(imol, chain, resno, ins, "", imol_map, 1, 2.0)
+        if coot.mutate_auto_fit_do_post_refine_state():
+            from coot_commands.commands.refine import _immediately
+            _immediately(lambda: coot.refine_zone(imol, chain, resno, resno, ""))
+        return f"Mutated {where} to {target} and auto-fitted it"
     return _per_residue(sel, confirm, "mutate", f"Mutated to {target}:", act,
                         f"replace {sel or ''} with {target}".replace("  ", " "))
 
@@ -96,7 +106,7 @@ def add_altconf(sel: Optional[str] = None, confirm: Optional[str] = None) -> str
 def autofit_rotamer(sel: Optional[str] = None, confirm: Optional[str] = None) -> str:
     """Auto-fit the best rotamer for residues."""
     def act(imol, chain, resno, ins):
-        score = coot.auto_fit_best_rotamer(imol, chain, resno, ins, "", _refinement_map(), 1, 0.01)
+        score = coot.auto_fit_best_rotamer(imol, chain, resno, ins, "", _refinement_map(), 1, 2.0)
         return f"Auto-fitted {res_mod.name((chain, resno, ins))} of model {imol} (rotamer score {score:.3g})"
     return _per_residue(sel, confirm, "autofit", "Auto-fitted", act, needs_map=True)
 
@@ -192,8 +202,8 @@ def add_monomer(code: str) -> str:
     if coot is None:
         return f"Added {comp_id} at the centre"
     imol = coot.get_monomer(comp_id)
-    if not isinstance(imol, int) or imol < 0:
-        return f"Could not find monomer {comp_id} in the dictionary"
-    shift = [coot.rotation_centre_position(i) - coot.molecule_centre_internal(imol, i) for i in range(3)]
-    coot.translate_molecule_by(imol, *shift)
+    if not coot.is_valid_model_molecule(imol):
+        imol = coot.get_monomer_molecule_by_network_and_dict_gen(comp_id)
+    if not coot.is_valid_model_molecule(imol):
+        return f"Could not find monomer {comp_id} in the dictionary or the PDBe"
     return f"Added {comp_id} as model {imol} at the centre"

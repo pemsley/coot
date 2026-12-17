@@ -4058,6 +4058,15 @@ void coot_all_atom_contact_dots(int imol) {
    coot_all_atom_contact_dots_instanced(imol);
 }
 
+void set_show_contact_dots(int state) {
+
+   graphics_info_t g;
+   g.set_show_atom_overlaps(state);
+   if (graphics_info_t::atom_overlaps_toggle_button)
+      gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(graphics_info_t::atom_overlaps_toggle_button), state);
+   graphics_draw();
+}
+
 //! \brief as above, but use the active molecule
 void coot_all_atom_contact_dots_active_molecule() {
 

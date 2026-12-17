@@ -164,6 +164,12 @@ public:
                                                    range_t range,
                                                    int selection_mode);
 
+   std::pair<std::vector<s_generic_vertex>, std::vector<g_triangle> >
+   get_molecular_triangles_mesh_for_atom_selection(int imol, mmdb::Manager *mol, int model_number, int selhnd,
+                                                   const coot::protein_geometry *geom_in,
+                                                   int bond_width,
+                                                   float atom_radius_to_bond_width_ratio);
+
 
    std::pair<std::vector<s_generic_vertex>, std::vector<g_triangle> >
    get_molecular_triangles_mesh_for_ribbon_with_user_defined_residue_colours(mmdb::Manager *mol, mmdb::Chain *chain_p,

@@ -1880,6 +1880,8 @@ graphics_info_t::draw_molecules(stereo_eye_t eye) {
 
    draw_outlined_active_residue(eye);
 
+   draw_selection_outline(eye);
+
    draw_intermediate_atoms(eye, PASS_TYPE_STANDARD);
 
    draw_intermediate_atoms_rama_balls(eye, PASS_TYPE_STANDARD);
@@ -2086,6 +2088,8 @@ graphics_info_t::draw_molecules_with_shadows(stereo_eye_t eye) {
    draw_model_molecules_symmetry_with_shadows(eye); // does symmetry
 
    draw_outlined_active_residue(eye);
+
+   draw_selection_outline(eye);
 
    draw_intermediate_atoms(eye, PASS_TYPE_STANDARD);
 

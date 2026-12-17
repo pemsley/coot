@@ -21,7 +21,7 @@ from __future__ import annotations
 from typing import Optional
 
 from coot_commands.registry import command
-from coot_commands.types import resolve_model, ArgType, ACTIVE_MODEL_NOTE
+from coot_commands.types import resolve_model, ArgType, ACTIVE_MODEL_NOTE, CommandError
 
 try:
     import coot
@@ -66,6 +66,7 @@ def coloured_carbons(model: Optional[str] = None) -> str:
 # these meshes, so we record the *mesh indices* that each show appended and
 # toggle their draw state with set_draw_mesh().  Keyed by (imol, style).
 _REPS: dict[tuple[int, str], list[int]] = {}
+_SURFACES: dict[int, list[int]] = {}
 
 # secondary_structure_usage: 2 == CALC_SECONDARY_STRUCTURE, so ribbons get
 # sensible helices/strands even when the model has no header SS records.
@@ -88,6 +89,8 @@ def _show_rep(imol: int, style: str, colour_scheme: str, label: str) -> str:
     """Show a ribbon/surface representation, tracking the meshes it adds."""
     if coot is None:
         return f"Showing {label} for model {imol}"
+    if not coot.use_graphics_interface_state():
+        raise CommandError(f"{label} need the graphics window")
     tracked = _REPS.get((imol, style))
     if tracked:
         for idx in tracked:
@@ -124,7 +127,7 @@ def _hide_rep(imol: int, style: str, label: str) -> str:
 def show_ribbons(model: Optional[str] = None) -> str:
     """Show a ribbon representation of a model."""
     imol = resolve_model(model)
-    return _show_rep(imol, "Ribbon", "colorRampChainsScheme", "ribbons")
+    return _show_rep(imol, "Ribbon", "Chain", "ribbons")
 
 
 @command(template=["hide ribbons", "hide ribbons [of|for|in] model {model}"],
@@ -150,7 +153,21 @@ def hide_ribbons(model: Optional[str] = None) -> str:
 def show_surface(model: Optional[str] = None) -> str:
     """Show a molecular surface of a model."""
     imol = resolve_model(model)
-    return _show_rep(imol, "MolecularSurface", "Chain", "molecular surface")
+    if coot is None:
+        return f"Showing molecular surface for model {imol}"
+    if not coot.use_graphics_interface_state():
+        raise CommandError("a molecular surface needs the graphics window")
+    tracked = [obj for obj in _SURFACES.get(imol, []) if not coot.is_closed_generic_object_p(obj)]
+    if tracked:
+        for obj in tracked:
+            coot.set_display_generic_object(obj, 1)
+        return f"Showing molecular surface for model {imol}"
+    before = coot.number_of_generic_objects()
+    coot.make_molecular_surface(imol, "//")
+    _SURFACES[imol] = list(range(before, coot.number_of_generic_objects()))
+    if not _SURFACES[imol]:
+        return f"Could not add molecular surface to model {imol}"
+    return f"Showing molecular surface for model {imol}"
 
 
 @command(template=["hide surface", "hide surface [of|for|in] model {model}"],
@@ -163,7 +180,42 @@ def show_surface(model: Optional[str] = None) -> str:
 def hide_surface(model: Optional[str] = None) -> str:
     """Hide the molecular surface of a model."""
     imol = resolve_model(model)
-    return _hide_rep(imol, "MolecularSurface", "molecular surface")
+    if not _SURFACES.get(imol):
+        return f"No molecular surface to hide for model {imol}"
+    if coot is not None:
+        for obj in _SURFACES[imol]:
+            coot.set_display_generic_object(obj, 0)
+    return f"Hiding molecular surface for model {imol}"
+
+
+@command(template=["show contact dots", "show contact dots [of|for|in] model {model}"],
+         synonyms={"contact dots": ["atom overlaps", "clash dots", "probe dots"]},
+         examples=["show contact dots", "show contact dots for model 0"],
+         category=CATEGORY,
+         arg_types={"model": ArgType.MODEL},
+         notes="Draws all-atom contact dots (clashes and close contacts) for the whole model, "
+               "as Validate > Atom Overlaps does. " + ACTIVE_MODEL_NOTE)
+def show_contact_dots(model: Optional[str] = None) -> str:
+    """Show all-atom contact dots for a model."""
+    imol = resolve_model(model)
+    if coot is not None:
+        if not coot.use_graphics_interface_state():
+            raise CommandError("contact dots need the graphics window")
+        coot.set_show_contact_dots(1)
+        coot.coot_all_atom_contact_dots(imol)
+    return f"Showing contact dots for model {imol}"
+
+
+@command(template="hide contact dots",
+         synonyms={"contact dots": ["atom overlaps", "clash dots", "probe dots"]},
+         examples=["hide contact dots"],
+         category=CATEGORY,
+         notes="Hides the contact dots, as the Atom Overlaps toolbar toggle does.")
+def hide_contact_dots() -> str:
+    """Hide the contact dots."""
+    if coot is not None:
+        coot.set_show_contact_dots(0)
+    return "Hiding contact dots"
 
 
 @command(template="show symmetry",
