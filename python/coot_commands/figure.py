@@ -16,40 +16,12 @@
 
 """A vision-in-the-loop agent that tunes Coot's shaders into a nice figure.
 
-Where :mod:`coot_commands.agent` drives Coot from *text*, this drives it
-from what the scene actually *looks like*.  One iteration is:
-
-    render the current view  ->  show the image to a multimodal model
-    ->  it critiques the figure and calls appearance tools to improve it
-    ->  apply those changes in the live Coot  ->  render again
-
-repeating until the model is happy (it calls ``finish``) or a cap is hit.
-The tool surface is the appearance/representation command registry (see
-:mod:`coot_commands.commands.appearance`): SSAO, shadows, lighting, fog,
-depth-of-field, background, materials, ribbons/surface, and so on.
-
-Nothing here is Coot-specific except the *renderer* and the *executor*, both
-injected: the renderer produces PNG bytes of the current view, the executor
-runs a tool call.  In a live session both go over Coot's JSON-RPC socket
-(see :func:`make_socket_renderer` and
-:func:`coot_commands.socket_client.make_socket_executor`); in tests they are
-plain callables, so the whole loop runs offline.
-
-Vision backend
---------------
-The image critique needs a *multimodal* model.  The transport is pluggable
-(the ``chat`` argument), and :func:`make_vision_chat` builds a default from
-the environment:
+Environment:
 
 * ``COOT_VISION_BACKEND`` - ``ollama`` (default) or ``anthropic``
 * ``COOT_VISION_MODEL``   - model name (default: the text agent's model)
 * ``COOT_VISION_URL``     - endpoint base (default: the text agent's URL)
 * ``ANTHROPIC_API_KEY`` / ``COOT_ANTHROPIC_API_KEY`` - key for the anthropic backend
-
-The ``ollama`` backend speaks the OpenAI-compatible chat API (images as
-``image_url`` data URIs); the ``anthropic`` backend talks to the Messages
-API, translating the OpenAI-shaped messages/tools this loop uses to and from
-Anthropic's format so the loop itself never has to care which is in use.
 """
 
 from __future__ import annotations
@@ -67,19 +39,13 @@ from coot_commands.agent import split_thinking
 from coot_commands.registry import all_commands
 from coot_commands.tools import command_tools, execute_tool
 
-# Categories whose commands the figure agent may call.  These are the visual
-# knobs; deliberately excludes model-editing so the agent restyles, never
-# rebuilds.
-FIGURE_TOOL_CATEGORIES = ("Appearance", "Representation")
+# Deliberately excludes model-editing so the agent restyles, never rebuilds.
+FIGURE_TOOL_MODULES = ("appearance", "representation")
 
-# A message-producing transport, same shape as coot_commands.agent.ChatFn:
 # (messages, tools) -> the assistant reply message (OpenAI choices[0].message).
 ChatFn = Callable[[List[Dict[str, Any]], List[Dict[str, Any]]], Dict[str, Any]]
-# Produces a PNG of the current Coot view.
 RenderFn = Callable[[], bytes]
-# Runs a tool call by name, returning a result string (mirrors agent.ExecuteFn).
 ExecuteFn = Callable[[str, Dict[str, Any]], str]
-# Structured progress sink (see the event shapes emitted below).
 EventFn = Callable[[Dict[str, Any]], None]
 
 
@@ -118,8 +84,7 @@ SYSTEM_PROMPT = (
     "are provided, with their defined arguments."
 )
 
-# Not a registry command: figure-only, handled directly by the loop so it is
-# never exposed to the text Assistant.
+# Not a registry command, so it is never exposed to the text Assistant.
 FINISH_TOOL: Dict[str, Any] = {
     "type": "function",
     "function": {
@@ -138,17 +103,10 @@ FINISH_TOOL: Dict[str, Any] = {
 }
 
 
-# ---------------------------------------------------------------------------
-#   TGA -> PNG  (pure standard library; no Pillow dependency)
-# ---------------------------------------------------------------------------
-#
 # Coot's screendump writes an uncompressed 32-bpp BGRA Targa with a bottom-left
-# origin (see src/screendump-tga.cc: TGAhead = {0,2,0,0,0,0,w,h,32}, GL_BGRA).
-# Vision APIs want PNG/JPEG, so we decode that specific TGA and re-encode PNG
-# here - keeping the whole loop dependency-free, like the text agent.
+# origin (see src/screendump-tga.cc).  Vision APIs want PNG/JPEG.
 
 def _png_chunk(tag: bytes, data: bytes) -> bytes:
-    """One PNG chunk: length, tag, data, CRC over tag+data."""
     return (struct.pack(">I", len(data)) + tag + data +
             struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF))
 
@@ -167,20 +125,14 @@ def _encode_png(width: int, height: int, rgb: bytes) -> bytes:
             _png_chunk(b"IEND", b""))
 
 
-# Default cap on the long edge of the image sent to the model. A retina
-# screendump is huge; at full size it floods the context window and slows the
-# model (and can truncate a thinking model before it emits its tool call). ~1024
-# keeps ample detail for an aesthetic critique. Override per-renderer, or via
-# COOT_FIGURE_MAX_PX for the socket renderer.
+# Default cap on the long edge of the image sent to the model. At full size a
+# retina screendump floods the context window (and can truncate a thinking model
+# before it emits its tool call).
 DEFAULT_MAX_PX = 1024
 
 
 def _tga_to_rgb(tga: bytes):
-    """Decode a Coot screendump TGA to ``(rgb_bytes, width, height)``.
-
-    Handles the 24- and 32-bpp uncompressed true-colour TGAs Coot writes,
-    honouring the origin bit so the image is never upside down.
-    """
+    """Decode a Coot screendump TGA to ``(rgb_bytes, width, height)``."""
     if len(tga) < 18:
         raise ValueError("TGA too short to contain a header")
     id_len = tga[0]
@@ -217,9 +169,8 @@ def _tga_to_rgb(tga: bytes):
 def _downscale_rgb(rgb: bytes, width: int, height: int, max_px: int):
     """Box-average downscale RGB bytes so the long edge is <= *max_px*.
 
-    Uses an integer shrink factor and averages each factor x factor block, which
-    (unlike nearest-neighbour subsampling) preserves thin features such as bonds.
-    Returns ``(rgb, width, height)`` unchanged when already small enough.
+    Averaging (unlike nearest-neighbour subsampling) preserves thin features
+    such as bonds.
     """
     long_edge = max(width, height)
     if not max_px or long_edge <= max_px:
@@ -248,11 +199,7 @@ def _downscale_rgb(rgb: bytes, width: int, height: int, max_px: int):
 
 
 def tga_to_png(tga: bytes, max_px: Optional[int] = None) -> bytes:
-    """Convert a Coot screendump TGA to PNG bytes, optionally downscaled.
-
-    When *max_px* is given, the image is box-average downscaled so its long edge
-    is at most *max_px* pixels before encoding.
-    """
+    """Convert a Coot screendump TGA to PNG bytes, optionally downscaled."""
     rgb, width, height = _tga_to_rgb(tga)
     if max_px:
         rgb, width, height = _downscale_rgb(rgb, width, height, max_px)
@@ -260,25 +207,18 @@ def tga_to_png(tga: bytes, max_px: Optional[int] = None) -> bytes:
 
 
 def _data_uri(png: bytes) -> str:
-    """A ``data:image/png;base64,...`` URI for a PNG byte string."""
     return "data:image/png;base64," + base64.b64encode(png).decode("ascii")
 
-
-# ---------------------------------------------------------------------------
-#   Rendering the live view over the socket
-# ---------------------------------------------------------------------------
 
 def make_socket_renderer(client, workdir: str,
                          tga_name: str = "coot_figure.tga",
                          max_px: Optional[int] = None) -> RenderFn:
     """Return a ``render()`` that screendumps the live Coot and returns PNG bytes.
 
-    *client* is a connected :class:`~coot_commands.socket_client.CootSocketClient`.
-    The screendump is written to *workdir* (which Coot and this process share on
-    the same machine); ``screendump_image`` runs on Coot's main thread, so by
-    the time the RPC call returns the file is complete.  The PNG is downscaled so
-    its long edge is at most *max_px* pixels (default: ``COOT_FIGURE_MAX_PX`` or
-    :data:`DEFAULT_MAX_PX`) - a full retina screendump is too large to send.
+    *workdir* must be shared by Coot and this process; ``screendump_image``
+    runs on Coot's main thread, so by the time the RPC call returns the file
+    is complete.  *max_px* defaults to ``COOT_FIGURE_MAX_PX`` or
+    :data:`DEFAULT_MAX_PX`.
     """
     tga_path = os.path.join(workdir, tga_name)
     if max_px is None:
@@ -289,17 +229,13 @@ def make_socket_renderer(client, workdir: str,
 
     def render() -> bytes:
         # screendump_image forces a .tga extension, so pass one and it is used
-        # verbatim; the call redraws twice before capture.
+        # verbatim.
         client.exec_python("__import__('coot').screendump_image({!r})".format(tga_path))
         with open(tga_path, "rb") as fh:
             return tga_to_png(fh.read(), max_px=max_px)
 
     return render
 
-
-# ---------------------------------------------------------------------------
-#   Vision transports
-# ---------------------------------------------------------------------------
 
 def _http_json(url: str, payload: Dict[str, Any], headers: Dict[str, str],
                timeout: float) -> Dict[str, Any]:
@@ -331,9 +267,7 @@ def _ollama_vision_chat(model: str, url: str, timeout: float,
 def _to_anthropic(messages: List[Dict[str, Any]], tools: List[Dict[str, Any]]):
     """Translate OpenAI-shaped messages/tools into Anthropic Messages format.
 
-    Returns ``(system, anthropic_messages, anthropic_tools)``.  Text and image
-    content, assistant ``tool_calls`` and ``role: tool`` results are mapped to
-    Anthropic content blocks; the system message becomes the top-level system.
+    Returns ``(system, anthropic_messages, anthropic_tools)``.
     """
     system = ""
     out: List[Dict[str, Any]] = []
@@ -413,8 +347,7 @@ def _anthropic_vision_chat(model: str, url: str, key: str, timeout: float,
                            tools: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Anthropic Messages API transport, in OpenAI-message clothing."""
     system, anth_messages, anth_tools = _to_anthropic(messages, tools)
-    # A generous cap: a thinking model needs room for its reasoning AND the
-    # answer/tool call - too small and it is cut off before it acts.
+    # A thinking model needs room for its reasoning AND the answer/tool call.
     payload: Dict[str, Any] = {"model": model, "max_tokens": 4096,
                                "messages": anth_messages, "tools": anth_tools}
     if system:
@@ -431,7 +364,7 @@ def _anthropic_vision_chat(model: str, url: str, key: str, timeout: float,
 
 
 def make_vision_chat(timeout: float = 120.0) -> ChatFn:
-    """Build the default vision transport from the environment (see module docs)."""
+    """Build the default vision transport from the environment."""
     from coot_commands.agent import DEFAULT_MODEL, DEFAULT_URL
     backend = os.environ.get("COOT_VISION_BACKEND", "ollama").lower()
     model = os.environ.get("COOT_VISION_MODEL", DEFAULT_MODEL)
@@ -451,21 +384,15 @@ def make_vision_chat(timeout: float = 120.0) -> ChatFn:
     return chat
 
 
-# ---------------------------------------------------------------------------
-#   The loop
-# ---------------------------------------------------------------------------
-
 def figure_tool_names() -> List[str]:
-    """Registry command names the figure agent may call (visual categories)."""
-    return [c.name for c in all_commands() if c.category in FIGURE_TOOL_CATEGORIES]
+    return [c.name for c in all_commands()
+            if c.handler.__module__.rsplit(".", 1)[-1] in FIGURE_TOOL_MODULES]
 
 
 def _strip_old_images(messages: List[Dict[str, Any]]) -> None:
     """Replace images in all but the most recent user turn with a text note.
 
-    Local multimodal models cope best with a single image in context, and it is
-    the *latest* render that matters; older ones only cost tokens.  We rewrite
-    earlier image turns to a short placeholder in place.
+    Local multimodal models cope best with a single image in context.
     """
     image_turns = [m for m in messages
                    if m.get("role") == "user" and isinstance(m.get("content"), list)]
@@ -512,19 +439,9 @@ def run_figure_agent(goal: str, *,
                      verbose: bool = False) -> str:
     """Iteratively tune Coot's appearance toward *goal*, judging by the render.
 
-    *render* returns PNG bytes of the current view; *chat* is the multimodal
-    transport (default: :func:`make_vision_chat`); *execute* runs a tool call
-    (default: in-process :func:`~coot_commands.tools.execute_tool`; the live
-    session injects a socket executor).  Each iteration is reported through
-    *on_event* (and printed when *verbose*), including a ``render`` event whose
-    ``image`` is the path of the saved PNG when *save_dir* is given.  Returns the
-    model's closing summary.
-
-    *messages* is the running conversation: pass the same list across goals to
-    give the agent memory of what it already changed (seeded with the system
-    prompt if empty, appended to in place); omit it for a one-shot run.  Only the
-    model's *visible* answer and its tool calls/results are kept in history - the
-    verbose reasoning is dropped so the context stays small.  *save_index* is the
+    Returns the model's closing summary.  *messages* is the running
+    conversation: pass the same list across goals to give the agent memory of
+    what it already changed (appended to in place).  *save_index* is the
     starting number for saved iteration PNGs, so filenames stay unique across
     goals in one session.
     """
@@ -547,9 +464,8 @@ def run_figure_agent(goal: str, *,
         messages.append({"role": "system", "content": SYSTEM_PROMPT})
 
     # A bare-text reply (no tool call, no finish) is NOT treated as "done" - a
-    # chatty model would otherwise quit after one change. We nudge it to act or
-    # finish, and only give up after two such no-ops in a row so a model that
-    # simply won't call tools still terminates.
+    # chatty model would otherwise quit after one change. Give up after two such
+    # no-ops in a row.
     noops = 0
 
     for i in range(max_iters):
@@ -582,9 +498,8 @@ def run_figure_agent(goal: str, *,
         message = chat(messages, tools)
         thinking, critique = split_thinking(message)
         tool_calls = message.get("tool_calls")
-        # Store a CLEANED reply in history: the visible answer and any tool calls,
-        # but NOT the (often huge) reasoning - keeping it would bloat the context
-        # every turn and starve the next reply of room, truncating it.
+        # Store the reply without the (often huge) reasoning - keeping it would
+        # starve the next reply of room, truncating it.
         cleaned: Dict[str, Any] = {"role": "assistant", "content": critique}
         if tool_calls:
             cleaned["tool_calls"] = tool_calls

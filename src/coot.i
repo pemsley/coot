@@ -64,6 +64,8 @@
 #include "pythonic-cfc.hh"
 #include "rsr-functions.hh"
 #include "cc-interface-user-defined-atom-colours.hh"
+#include "cc-interface-selections.hh"
+#include "dynamic-validation.hh"
 #include "cc-interface-alignment.hh"
 #include "cc-interface-graphics.hh"
 #include "init_coot_as_python_module.hh"
@@ -189,6 +191,8 @@ namespace std {
 %include "pythonic-cfc.hh"
 %include "rsr-functions.hh"
 %include "cc-interface-user-defined-atom-colours.hh"
+%include "cc-interface-selections.hh"
+void dynamic_validation_internal(int imol, int imol_map);
 %include "../coords/phenix-geo.hh"
 %include "curl-utils.hh"
 %include "M2T-interface.hh"

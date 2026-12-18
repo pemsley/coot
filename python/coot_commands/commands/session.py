@@ -14,11 +14,7 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
 # Lesser General Public License for more details.
 
-"""Session-level commands: list molecules, load the tutorial, view sequences.
-
-Whole-model operations (merge, superpose) live in
-:mod:`coot_commands.commands.models`.
-"""
+"""Session-level commands: list molecules, load the tutorial, view sequences."""
 
 from __future__ import annotations
 
@@ -36,7 +32,7 @@ except ImportError:
     coot = None
 
 
-CATEGORY = "Session"
+CATEGORY = "Files & models"
 
 
 def _name(imol: int) -> str:
@@ -44,9 +40,10 @@ def _name(imol: int) -> str:
     return molecule_name(imol) or f"molecule {imol}"
 
 
-@command(r"list (?:all )?(?:models|molecules)",
-         examples=["list models", "list molecules"],
+@command(template="list [all] models",
+         examples=["list models"],
          category=CATEGORY,
+         synonyms={"models": ["molecules"]},
          notes="Lists the loaded models with their molecule number and name.")
 def list_models(**_: Optional[str]) -> str:
     """List the loaded models."""
@@ -60,7 +57,7 @@ def list_models(**_: Optional[str]) -> str:
     return "\n".join(lines)
 
 
-@command(r"list (?:all )?maps",
+@command(template="list [all] maps",
          examples=["list maps"],
          category=CATEGORY,
          notes="Lists the loaded maps with their molecule number and name, "
@@ -97,11 +94,7 @@ def _swatch(imol: int) -> str:
 
 
 def _describe_new(models: list[str], maps: list[str]) -> str:
-    """Describe the molecules a load added, e.g. 'model 0, 2Fo-Fc map 1, ...'.
-
-    Only the molecules that appeared are named, so loading the tutorial into a
-    session that already had things open does not claim credit for them.
-    """
+    """Describe the molecules a load added, e.g. 'model 0, 2Fo-Fc map 1, ...'."""
     parts = [f"model {imol} ({_name(int(imol))})" for imol in models]
     for imol in maps:
         try:
@@ -113,7 +106,7 @@ def _describe_new(models: list[str], maps: list[str]) -> str:
     return ", ".join(parts)
 
 
-@command(r"load tutorial(?: (?:model(?: and data)?|data))?",
+@command(template="load tutorial [model and data|model|data]",
          examples=["load tutorial", "load tutorial model and data"],
          category=CATEGORY,
          notes="Loads the bundled tutorial dataset, the same as File > Open "
@@ -134,7 +127,7 @@ def load_tutorial(**_: Optional[str]) -> str:
         return "Loaded the tutorial model and data"
 
     # Diff the molecule list around the load so the summary names what this
-    # command actually added rather than everything that happens to be open.
+    # command actually added.
     before_models, before_maps = set(loaded_models()), set(loaded_maps())
     coot.load_tutorial_model_and_data()
     new_models = sorted(set(loaded_models()) - before_models, key=int)
@@ -144,24 +137,30 @@ def load_tutorial(**_: Optional[str]) -> str:
     summary = f"Loaded the tutorial: {loaded}" if loaded else \
         "Loaded the tutorial model and data"
 
-    # Updating maps is what makes the tutorial behave the way the tutorial
-    # describes - the density follows the atoms as you edit. It needs the
-    # refinement map and a difference map, which the load has just provided;
-    # if something is nonetheless missing (another dataset already open makes
-    # the refinement map ambiguous), the data is still loaded, so report the
+    # If something is missing (another dataset already open makes the
+    # refinement map ambiguous), the data is still loaded, so report the
     # reason rather than failing the whole command.
     from coot_commands.commands.settings import start_updating_maps
     try:
-        return f"{summary}. {start_updating_maps()}"
+        new_data = [int(i) for i in new_maps if coot.map_is_difference_map(int(i)) != 1]
+        new_diff = [int(i) for i in new_maps if coot.map_is_difference_map(int(i)) == 1]
+        if new_data:
+            coot.set_imol_refinement_map(new_data[0])
+        return "{}. {}".format(summary, start_updating_maps(
+            int(new_models[0]) if new_models else None,
+            new_data[0] if new_data else None,
+            new_diff[0] if new_diff else None))
     except CommandError as e:
         return (f"{summary}. Could not turn on updating maps ({e}) - turn "
                 f"them on yourself with 'set updating maps on'")
 
 
-@command(r"(?:open|display|view) sequence(?: (?:of |for )?model (?P<model>\S+))?",
+@command(template=["open sequence",
+                   "open sequence (of|for) model {model}"],
          examples=["open sequence", "open sequence of model 0"],
-         category=CATEGORY,
+         category="Look",
          arg_types={"model": ArgType.MODEL},
+         synonyms={"open": ["display", "view"]},
          notes="Opens the sequence view for the model. Close it again with "
                "'close sequence'. " + ACTIVE_MODEL_NOTE)
 def open_sequence(model: Optional[str] = None) -> str:
@@ -172,9 +171,10 @@ def open_sequence(model: Optional[str] = None) -> str:
     return f"Opened the sequence of model {imol}"
 
 
-@command(r"close sequence(?: (?:of |for )?model (?P<model>\S+))?",
+@command(template=["close sequence",
+                   "close sequence (of|for) model {model}"],
          examples=["close sequence", "close sequence of model 0"],
-         category=CATEGORY,
+         category="Look",
          arg_types={"model": ArgType.MODEL},
          notes="Closes the sequence view opened by 'open sequence'. "
                + ACTIVE_MODEL_NOTE)

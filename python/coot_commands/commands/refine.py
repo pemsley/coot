@@ -20,10 +20,9 @@ from __future__ import annotations
 
 from typing import Optional
 
+from coot_commands import residues as res_mod
 from coot_commands.registry import command
-from coot_commands.types import (RES_SPEC, resolve_model, resolve_residue,
-                                 as_int, ArgType, CommandError,
-                                 ACTIVE_MODEL_NOTE, ACTIVE_RESIDUE_NOTE)
+from coot_commands.types import ArgType, CommandError, CONFIRM_NOTE
 
 try:
     import coot
@@ -31,176 +30,133 @@ except ImportError:
     coot = None
 
 
-CATEGORY = "Refinement"
+CATEGORY = "Refine"
 
 
-def _refine_zone(imol: int, chain_id: str, res1: int, res2: int) -> str:
-    """Real-space refine a residue range, accepting the result immediately.
-
-    Mirrors Coot's own ``refine_active_residue`` helper: a refinement map
-    must be set, and we flip on immediate replacement so the refinement is
-    applied without the interactive accept/reject dialog, restoring the
-    previous state afterwards.
-    """
+@command(template="refine [the] b-factor|b-factors [of|for|in] [{sel}]",
+         synonyms={"refine": ["shiftfield refine"], "b-factors": ["b-values", "b-value", "adps", "adp", "temperature factors",
+                                 "temperature factor", "atomic displacement parameters",
+                                 "atomic displacement parameter"]},
+         examples=["refine b-factors", "refine b-factors of A40 to A50", "refine b-factors of model 0"],
+         category=CATEGORY,
+         arg_types={"sel": ArgType.SELECTION},
+         notes="Refines atomic B-factors (ADPs) by the shiftfield method against the reflection "
+               "data, so the refinement map must come from reflection data. The method works "
+               "on the whole model; only the selected residues keep their new B-factors and "
+               "every other atom gets its old one back. " + res_mod.RESIDUES_NOTE)
+def refine_b_factors(sel: Optional[str] = None) -> str:
+    """Refine the atomic B-factors (ADPs) of a selection's residues."""
     if coot is None:
-        return f"Refined {chain_id}/{res1}-{res2} of model {imol}"
+        return f"Refined B-factors of {sel or 'the active residue'}"
+    chosen = res_mod.residues(sel)
     if coot.imol_refinement_map() < 0:
+        raise CommandError("no map set for refinement - open a map with reflection data first")
+    for imol, specs in sorted(chosen.items()):
+        keep = set(specs)
+        others = [spec for spec in res_mod.residues(f"model {imol}").get(imol, []) if spec not in keep]
+        old = [[imol, chain, resno, ins, atom[0][0], atom[0][1], "B", atom[1][1]]
+               for chain, resno, ins in others
+               for atom in (coot.residue_info_py(imol, chain, resno, ins) or [])]
+        coot.shiftfield_b_factor_refinement(imol)
+        if old:
+            coot.set_atom_attributes_py(old)
+    return f"Refined B-factors of {res_mod.describe(chosen)}"
+
+
+def _immediately(run) -> None:
+    """Run a refinement and accept it straight away, without the accept/reject dialog."""
+    replacement_state = coot.refinement_immediate_replacement_state()
+    coot.set_refinement_immediate_replacement(1)
+    try:
+        run()
+        coot.accept_regularizement()
+    finally:
+        if replacement_state == 0:
+            coot.set_refinement_immediate_replacement(0)
+
+
+def _refine_or_regularise(sel: Optional[str], refine: bool, confirm: Optional[str]) -> str:
+    verb = "refine" if refine else "regularise"
+    if coot is None:
+        return f"{verb.capitalize()}d {sel or 'the active residue'}"
+    by_model = res_mod.residues(sel)
+    if refine and coot.imol_refinement_map() < 0:
         raise CommandError("no map set for refinement - open a map first")
-    lo, hi = (res1, res2) if res1 <= res2 else (res2, res1)
-    # Frame what is about to move: a range needs the whole span in view, not
-    # just one residue of it. No-op when autozoom is off (coot_commands.focus).
+    question = res_mod.check_size(by_model, verb, f"{verb} {sel}" if sel else verb, confirm)
+    if question:
+        return question
     from coot_commands.focus import autozoom_enabled, show_span
-    if autozoom_enabled():
-        show_span(imol, chain_id, lo, hi)
-    replacement_state = coot.refinement_immediate_replacement_state()
-    coot.set_refinement_immediate_replacement(1)
-    try:
-        coot.refine_zone(imol, chain_id, lo, hi, "")
-        coot.accept_regularizement()
-    finally:
-        if replacement_state == 0:
-            coot.set_refinement_immediate_replacement(0)
-    if lo == hi:
-        return f"Refined {chain_id}/{lo} of model {imol}"
-    return f"Refined {chain_id}/{lo}-{hi} of model {imol}"
+    for imol, specs in sorted(by_model.items()):
+        stretch = res_mod.one_stretch(specs)
+        if stretch:
+            chain, first, last = stretch
+            if autozoom_enabled():
+                show_span(imol, chain, first, last)
+            zone = coot.refine_zone if refine else coot.regularize_zone
+            _immediately(lambda: zone(imol, chain, first, last, ""))
+        else:
+            many = coot.refine_residues_py if refine else coot.regularize_residues_py
+            _immediately(lambda: many(imol, [list(spec) for spec in specs]))
+    return f"{'Refined' if refine else 'Regularised'} {res_mod.describe(by_model)}"
 
 
-def _chain_residue_range(imol: int, chain_id: str) -> tuple[int, int]:
-    """First and last residue numbers of a chain, from its serial numbers."""
-    n = coot.chain_n_residues(chain_id, imol)
-    if n <= 0:
-        raise CommandError(f"no chain {chain_id} in model {imol}")
-    first = coot.seqnum_from_serial_number(imol, chain_id, 0)
-    last = coot.seqnum_from_serial_number(imol, chain_id, n - 1)
-    return first, last
+SPHERE_RADIUS = 4.3
 
-def _refine_sphere(imol: int, chain_id: str, res: int, ins: str = "") -> str:
-    """Real-space refine the sphere of atoms around a residue.
 
-    ``rsr_sphere_refine`` acts on the *active* atom rather than taking a
-    residue argument, so we first set the go-to atom to the target residue
-    (which also makes it active), then refine, using the same immediate-
-    replacement save/restore dance as :func:`_refine_zone`.
-    """
+@command(template="refine sphere [around|of|at] [{sel}] [{confirm=confirm}]",
+         synonyms={"refine": ["real-space refine"]},
+         examples=["refine sphere", "refine sphere around A89", "refine sphere around pocket"],
+         category=CATEGORY,
+         arg_types={"sel": ArgType.SELECTION},
+         notes="Real-space refines a residue together with everything close to it in "
+               "space (Coot's sphere refine). Around several residues, refines every "
+               f"residue within {SPHERE_RADIUS:g} A of them. "
+               + res_mod.RESIDUES_NOTE + " " + CONFIRM_NOTE)
+def refine_sphere(sel: Optional[str] = None, confirm: Optional[str] = None) -> str:
+    """Real-space refine the sphere of residues around a selection."""
     if coot is None:
-        return f"Refined the sphere around {chain_id}/{res} of model {imol}"
+        return f"Refined the sphere around {sel or 'the active residue'}"
+    centre = res_mod.residues(sel)
     if coot.imol_refinement_map() < 0:
         raise CommandError("no map set for refinement - open a map first")
-    coot.set_go_to_atom_molecule(imol)
-    if coot.set_go_to_atom_from_res_spec_py([chain_id, res, ins]) <= 0:
-        return f"No residue {chain_id}/{res} in model {imol}"
-    replacement_state = coot.refinement_immediate_replacement_state()
-    coot.set_refinement_immediate_replacement(1)
-    try:
-        coot.rsr_sphere_refine()
-        coot.accept_regularizement()
-    finally:
-        if replacement_state == 0:
-            coot.set_refinement_immediate_replacement(0)
-    return f"Refined the sphere around {chain_id}/{res} of model {imol}"
+    if res_mod.count(centre) == 1:
+        (imol, [spec]), = centre.items()
+        coot.set_go_to_atom_molecule(imol)
+        if coot.set_go_to_atom_from_res_spec_py(list(spec)) <= 0:
+            raise CommandError(f"no residue {res_mod.name(spec)} in model {imol}")
+        _immediately(coot.rsr_sphere_refine)
+        return f"Refined the sphere around {res_mod.name(spec)} of model {imol}"
+    sphere = res_mod.residues(f"residues within {SPHERE_RADIUS:g} A of ({sel})")
+    command = f"refine sphere around {sel}"
+    question = res_mod.check_size(sphere, "refine", command, confirm)
+    if question:
+        return question
+    for imol, specs in sorted(sphere.items()):
+        _immediately(lambda: coot.refine_residues_py(imol, [list(spec) for spec in specs]))
+    return f"Refined the sphere around {sel}: {res_mod.describe(sphere)}"
 
-@command(r"(?:real[- ]space )?refine "
-         r"(?:model (?P<model>\S+) )?"
-         r"(?:residues? )?(?P<chain>[A-Za-z0-9])[ /](?P<res1>-?\d+)"
-         r"(?: to |\s*-\s*)(?P<res2>-?\d+)",
-         examples=["refine A 45 to 50", "refine A/45-50",
-                   "real space refine A 100 to 105"],
+
+@command(template="refine [{sel}] [{confirm=confirm}]",
+         synonyms={"refine": ["real-space refine"]},
+         examples=["refine A45", "refine A40 to A50", "refine chain A",
+                   "refine rotamer outliers near the ligand", "refine"],
          category=CATEGORY,
-         notes="Real-space refines the given residue range against the "
-               "refinement map. " + ACTIVE_MODEL_NOTE)
-def refine_range(chain: str, res1: str, res2: str,
-                 model: Optional[str] = None) -> str:
-    """Real-space refine a range of residues."""
-    imol = resolve_model(model)
-    return _refine_zone(imol, chain.upper(),
-                        as_int(res1, "residue number"),
-                        as_int(res2, "residue number"))
+         arg_types={"sel": ArgType.SELECTION},
+         notes="Real-space refines the residues of a selection against the refinement "
+               "map. One residue or one unbroken stretch is refined as a zone; anything "
+               "else is refined as a set of residues together. "
+               + res_mod.RESIDUES_NOTE + " " + CONFIRM_NOTE)
+def refine_selection(sel: Optional[str] = None, confirm: Optional[str] = None) -> str:
+    """Real-space refine a selection's residues."""
+    return _refine_or_regularise(sel, True, confirm)
 
 
-@command(r"(?:real[- ]space )?refine "
-         r"(?:model (?P<model>\S+) )?"
-         r"chain (?P<chain>[A-Za-z0-9])",
-         examples=["refine chain A", "refine chain B"],
+@command(template="regularise [{sel}] [{confirm=confirm}]",
+         examples=["regularise A45", "regularise pocket", "regularise"],
          category=CATEGORY,
-         notes="Real-space refines a whole chain (its full residue range) "
-               "against the refinement map. " + ACTIVE_MODEL_NOTE)
-def refine_chain(chain: str, model: Optional[str] = None) -> str:
-    """Real-space refine an entire chain."""
-    imol = resolve_model(model)
-    chain_id = chain.upper()
-    if coot is None:
-        return f"Refined chain {chain_id} of model {imol}"
-    first, last = _chain_residue_range(imol, chain_id)
-    _refine_zone(imol, chain_id, first, last)
-    return f"Refined chain {chain_id} ({first}-{last}) of model {imol}"
-
-
-@command(r"(?:real[- ]space )?refine "
-         r"(?:model (?P<model>\S+) )?"
-         r"(?:residue |res )?(?P<chain>[A-Za-z0-9])[ /](?P<resno>-?\d+)",
-         examples=["refine A 45", "refine A/45", "refine residue B 12"],
-         category=CATEGORY,
-         notes="Real-space refines a single residue against the refinement "
-               "map. " + ACTIVE_MODEL_NOTE)
-def refine_residue(chain: str, resno: str,
-                   model: Optional[str] = None) -> str:
-    """Real-space refine a single residue."""
-    imol = resolve_model(model)
-    res = as_int(resno, "residue number")
-    return _refine_zone(imol, chain.upper(), res, res)
-
-
-@command(r"(?:real[- ]space )?refine(?: (?:the )?active(?: residue)?"
-         r"| this(?: residue)?| here)?$",
-         examples=["refine", "refine active residue", "refine here"],
-         category=CATEGORY,
-         notes="Real-space refines the active residue (the one at the centre "
-               "of the screen) against the refinement map.")
-def refine_active(**_: Optional[str]) -> str:
-    """Real-space refine the active residue."""
-    if coot is None:
-        return "There has been an issue"
-    active = coot.active_residue_py()
-    if not active:
-        return "No active residue - centre on a model first"
-    imol, chain, resno = active[0], active[1], active[2]
-    return _refine_zone(imol, chain, resno, resno)
-
-
-@command(r"(?:real[- ]space )?refine sphere"
-         r"(?: model (?P<model>\S+))?"
-         r"(?: (?:residue |res )?" + RES_SPEC + r")?",
-         examples=["refine sphere A/89", "refine sphere A 89", "refine sphere"],
-         category=CATEGORY,
-         notes="Real-space refines the sphere of atoms around the named "
-               "residue against the refinement map. " + ACTIVE_RESIDUE_NOTE)
-def refine_sphere(chain: Optional[str] = None, resno: Optional[str] = None,
-                  model: Optional[str] = None) -> str:
-    """Real-space refine the sphere around a residue."""
-    imol, chain_id, res, ins = resolve_residue(chain, resno, model)
-    return _refine_sphere(imol, chain_id, res, ins)
-
-
-@command(r"(?:shiftfield )?refine (?:the )?"
-         r"(?:b[- ]?factors?|b[- ]?values?|adps?|temperature factors?|"
-         r"atomic displacement parameters?)"
-         r"(?: (?:of |in |for )?model (?P<model>\S+))?",
-         examples=["refine b factors", "refine b-factors of model 0",
-                   "refine adps"],
-         category=CATEGORY,
-         arg_types={"model": ArgType.MODEL},
-         notes="Refines the atomic B-factors (ADPs) of the whole model using "
-               "the shiftfield method, against the reflection data. Needs a "
-               "map with reflection data set as the refinement map (unlike "
-               "real-space refinement, this is a whole-molecule reciprocal-"
-               "space step). " + ACTIVE_MODEL_NOTE)
-def refine_b_factors(model: Optional[str] = None) -> str:
-    """Refine the atomic B-factors (ADPs) of a model."""
-    imol = resolve_model(model)
-    if coot is None:
-        return f"Refined B-factors of model {imol}"
-    if coot.imol_refinement_map() < 0:
-        raise CommandError(
-            "no map set for refinement - open a map with reflection data first")
-    coot.shiftfield_b_factor_refinement(imol)
-    return f"Refined B-factors of model {imol}"
+         arg_types={"sel": ArgType.SELECTION},
+         notes="Regularises the residues of a selection (geometry only, no map). "
+               + res_mod.RESIDUES_NOTE + " " + CONFIRM_NOTE)
+def regularize_selection(sel: Optional[str] = None, confirm: Optional[str] = None) -> str:
+    """Regularise a selection's residues."""
+    return _refine_or_regularise(sel, False, confirm)

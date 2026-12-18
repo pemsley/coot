@@ -399,6 +399,7 @@ graphics_info_t::render_scene_sans_depth_blur(stereo_eye_t eye,
             draw_rotation_centre_crosshairs(eye, GTK_GL_AREA(gl_area), PASS_TYPE_STANDARD);
             if (show_fps_flag)
                draw_hud_fps();
+            draw_selection_box();
 
          }
       }
@@ -721,6 +722,7 @@ graphics_info_t::render_scene_with_depth_blur(stereo_eye_t eye,
             // this does not belong here - is it rendered twice?
             if (di.show_fps_flag)
                di.draw_hud_fps();
+            di.draw_selection_box();
 
         }
       }
@@ -867,6 +869,7 @@ graphics_info_t::render_scene_for_eye_internal(stereo_eye_t eye) {
             std::cout << "GL ERROR:: render_scene_basic() J " << err << std::endl;
          draw_hud_fps();
       }
+      draw_selection_box();
    };
 
    // 20250422-PE - if we switch contexts when rendering the Rama plot, we needd

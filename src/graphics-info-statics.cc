@@ -577,6 +577,7 @@ short int graphics_info_t::run_state_file_status = 1;
 bool      graphics_info_t::state_file_was_run_flag = false;
 // did we start with --no-startup-scripts?
 bool      graphics_info_t::run_startup_scripts_flag = true;
+bool      graphics_info_t::enable_coot_assistant_flag = false;
 
 GtkWidget *graphics_info_t::preferences_widget = NULL;
 int        graphics_info_t::mark_cis_peptides_as_bad_flag = 1;
@@ -1522,6 +1523,7 @@ Shader graphics_info_t::shader_for_hud_buttons;
 Shader graphics_info_t::shader_for_hud_image_texture;
 Shader graphics_info_t::shader_for_atom_labels;
 Shader graphics_info_t::shader_for_rama_balls;
+Shader graphics_info_t::shader_for_selection_halos;
 Shader graphics_info_t::shader_for_x_blur;
 Shader graphics_info_t::shader_for_y_blur;
 Shader graphics_info_t::shader_for_dof_blur_by_texture_combination;
@@ -1742,6 +1744,21 @@ HUDTextureMesh graphics_info_t::mesh_for_hud_geometry_labels = HUDTextureMesh("t
 HUDTextureMesh graphics_info_t::mesh_for_hud_tooltip_background = HUDTextureMesh("tmesh-for-hud-tooltip-background");
 
 Instanced_Markup_Mesh graphics_info_t::rama_balls_mesh = Instanced_Markup_Mesh("rama-balls");
+std::map<std::string, coot::named_selection_t> graphics_info_t::named_selections;
+std::string graphics_info_t::current_selection_name = "sele";
+int graphics_info_t::selection_pick_mode = 1;
+Instanced_Markup_Mesh graphics_info_t::mesh_for_selection_halos = Instanced_Markup_Mesh("selection-halos");
+unsigned int graphics_info_t::selection_halos_capacity = 0;
+bool graphics_info_t::selection_halos_need_update = false;
+Mesh graphics_info_t::mesh_for_selection_outline = Mesh("mesh for selection outline");
+glm::vec3 graphics_info_t::selection_halo_colour = glm::vec3(1.0f, 0.35f, 0.75f);
+std::string graphics_info_t::selection_style = "halos";
+std::pair<double, double> graphics_info_t::selection_press_position = std::make_pair(-100.0, -100.0);
+bool graphics_info_t::selection_box_active = false;
+std::pair<double, double> graphics_info_t::selection_box_start;
+std::pair<double, double> graphics_info_t::selection_box_end;
+LinesMesh graphics_info_t::lines_mesh_for_selection_box;
+bool graphics_info_t::lines_mesh_for_selection_box_is_set_up = false;
 bool graphics_info_t::draw_stick_mode_atoms_default = true;
 
 std::vector<HUD_button_info_t> graphics_info_t::hud_button_info;

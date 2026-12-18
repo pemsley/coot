@@ -16,15 +16,8 @@
 
 """Natural-language command package for Coot.
 
-Importing this package auto-discovers and imports every module in the
-``coot_commands.commands`` sub-package, which is what causes each
-command's :func:`~coot_commands.registry.command` decorator to run and
-register the command.  To add commands, drop a new module into
-``coot_commands/commands/`` (and list it in ``python/Makefile.am``) - no
-other file needs editing.
-
-The public entry point is :func:`~coot_commands.registry.dispatch`, used
-by the ``coot_command_interface`` shim that the C++ Command tab calls.
+To add commands, drop a new module into ``coot_commands/commands/`` (and
+list it in ``python/Makefile.am``).
 """
 
 from __future__ import annotations
@@ -37,12 +30,11 @@ from . import commands
 
 def _discover_command_modules() -> None:
     """Import every module under coot_commands.commands so they register."""
-    for _finder, name, _ispkg in pkgutil.iter_modules(commands.__path__):
+    names = [name for _finder, name, _ispkg in pkgutil.iter_modules(commands.__path__)]
+    for name in sorted(names, key=lambda name: name == "selection"):
         importlib.import_module(f"{__name__}.commands.{name}")
 
 
 _discover_command_modules()
 
-# Register the custom context tools (get_active_residue, ...) that the assistant
-# uses to read live state; see coot_commands.context_tools.
 from . import context_tools  # noqa: E402,F401

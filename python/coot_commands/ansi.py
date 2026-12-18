@@ -18,10 +18,7 @@
 
 The Command tab renders a subset of ANSI SGR codes (24-bit truecolour, the
 eight standard colours and bold - see ``command_output_append`` in
-``src/vte.cc``), and the Assistant's VTE terminal renders them natively.  A
-command handler can therefore wrap text in these helpers to add colour; a
-sink that does not understand the codes still shows the plain text, so this
-is safe to use unconditionally.
+``src/vte.cc``).
 """
 
 from __future__ import annotations

@@ -49,7 +49,8 @@ pkginclude_HEADERS = peak-search.hh coot-trim.hh \
 	acedrg-types-for-residue.hh gl-matrix.h ortep.hh coot-align.hh grid-balls.hh dict-link-info.hh \
         dirichlet-process.hh cfc.hh cremer-pople.hh born.hh inchikey-store.hh cylinder-utils.hh gmm.hh nef-utils.hh ptm-database.hh \
 	read-amber-trajectory.hh rebox-map.hh coot-coord-utils-gemmi.hh map-cap.hh edcalc.hh crowther.hh patterson.hh surface-on-torus.hh \
-	pdbqt.hh pdbqt-charges.hh acedrg-sqlite-tables.hh acedrg-input-mmcif.hh servalcat-refine-progress.hh
+	pdbqt.hh pdbqt-charges.hh acedrg-sqlite-tables.hh acedrg-input-mmcif.hh servalcat-refine-progress.hh \
+	selection-language.hh
 
 
 pkgincludedir = $(includedir)/coot/coot-utils
@@ -95,7 +96,7 @@ libcoot_coord_utils_la_SOURCES = coot-coord-utils.cc coot-coord-utils-mmdb-free.
 	gl-matrix.cc gl-matrix-eigensystem.cc coot-align.cc grid-balls.cc dict-link-info.cc \
 	cremer-pople.cc inchikey-store.cc cylinder-utils.cc nef-utils.cc gaussian-atom-map-for-mask.cc \
 	read-amber-trajectory.cc surface-on-torus.cc pdbqt.cc pdbqt-charges.cc acedrg-sqlite-tables.cc acedrg-input-mmcif.cc \
-	servalcat-refine-progress.cc
+	servalcat-refine-progress.cc selection-language.cc
 
 #    $(top_builddir)/mini-mol/libcoot-mini-mol.la
 #    $(top_builddir)/utils/libcoot-utils.la
@@ -192,7 +193,8 @@ check_PROGRAMS = test-h-bonds testshelxreader test-hole test-elastic \
 		 test-coot-utils test-pae servalcat-tracker test-zd test-grid-balls \
 		 test-dirichlet-process test-born test-gmm test-nef-utils test-zernike \
 		 test-zernike-params test-zernike-nxmap test-zernike-search \
-		 test-coord-utils test-coord-utils-gemmi test-servalcat-refine-progress test-fsc
+		 test-coord-utils test-coord-utils-gemmi test-servalcat-refine-progress test-fsc \
+		 test-selection-language
 if MAKE_ACEDRG_SQLITE
 check_PROGRAMS += test-acedrg-sqlite-tables
 endif
@@ -328,6 +330,9 @@ test_coord_utils_LDADD = \
 	$(top_builddir)/geometry/libcoot-geometry.la \
 	$(top_builddir)/utils/libcoot-utils.la \
 	$(CLIPPER_LIBS) $(CCP4SRS_LIBS) -lpthread
+
+test_selection_language_SOURCES = test-selection-language.cc
+test_selection_language_LDADD = ./libcoot-coord-utils.la $(MMDB_LIBS)
 
 test_coord_utils_gemmi_SOURCES = test-coord-utils-gemmi.cc
 test_coord_utils_gemmi_LDADD = \

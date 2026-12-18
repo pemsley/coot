@@ -833,7 +833,17 @@ static void text_view_append_ansi(GtkWidget *view, const std::string &text) {
 }
 
 static void command_output_append(const std::string &text) {
-   text_view_append_ansi(command_output_view, text);
+   const std::string clear_screen = "\x1b[2J";
+   std::string::size_type pos = text.rfind(clear_screen);
+   if (pos == std::string::npos) {
+      text_view_append_ansi(command_output_view, text);
+      return;
+   }
+   GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(command_output_view));
+   gtk_text_buffer_set_text(buffer, "", 0);
+   std::string rest = text.substr(pos + clear_screen.size());
+   if (!rest.empty() && rest != "\n")
+      text_view_append_ansi(command_output_view, rest);
 }
 
 static void run_natural_language_command(const std::string &input) {
@@ -2213,9 +2223,11 @@ void setup_claude_vte_terminal() {
    gtk_notebook_append_page(GTK_NOTEBOOK(notebook), command_widget, cmd_label);
 
    // Add the local-model Assistant tab (alpha)
-   GtkWidget *assistant_widget = create_assistant_tab_widget();
-   GtkWidget *assistant_label = gtk_label_new("Assistant (alpha)");
-   gtk_notebook_append_page(GTK_NOTEBOOK(notebook), assistant_widget, assistant_label);
+   if (graphics_info_t::enable_coot_assistant_flag) {
+      GtkWidget *assistant_widget = create_assistant_tab_widget();
+      GtkWidget *assistant_label = gtk_label_new("Assistant (alpha)");
+      gtk_notebook_append_page(GTK_NOTEBOOK(notebook), assistant_widget, assistant_label);
+   }
 
 #ifdef HAVE_COOT_FIGURE_AGENT
    // Add the vision-in-the-loop Figure tab (alpha)

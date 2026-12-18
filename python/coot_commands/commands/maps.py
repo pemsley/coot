@@ -34,25 +34,30 @@ except ImportError:
 CATEGORY = "Maps"
 
 
-@command(r"contour (?:map (?P<map>\S+) )?(?:to|at) (?P<level>[\d.]+) ?(?:sigma|rmsd|rms)",
-         examples=["contour map 1 to 1.5 sigma", "contour to 1.2 rmsd"],
+@command(template=["contour (to|at) {level} sigma",
+                   "contour map {map} (to|at) {level} sigma"],
+         examples=["contour map 1 to 1.5 sigma", "contour to 1.2 sigma"],
          category=CATEGORY,
-         arg_types={"map": ArgType.MAP},
+         arg_types={"map": ArgType.MAP, "level": ArgType.NUMBER},
+         synonyms={"sigma": ["rmsd", "rms"]},
          notes="Sets the contour level in sigma (map RMSD units). "
                + ACTIVE_MAP_NOTE)
 def contour_sigma(level: str, map: Optional[str] = None) -> str:
     """Set a map's contour level in sigma."""
     imol = resolve_map(map)
     lvl = as_float(level, "contour level")
+    if lvl <= 0:
+        raise CommandError(f"the contour level in sigma must be more than 0, got {lvl:g}")
     if coot is not None:
         coot.set_contour_level_in_sigma(imol, lvl)
     return f"Contoured map {imol} at {lvl:g} sigma"
 
 
-@command(r"contour (?:map (?P<map>\S+) )?(?:to|at) (?P<level>[\d.]+)",
+@command(template=["contour (to|at) {level}",
+                   "contour map {map} (to|at) {level}"],
          examples=["contour map 1 to 0.35", "contour to 0.3"],
          category=CATEGORY,
-         arg_types={"map": ArgType.MAP},
+         arg_types={"map": ArgType.MAP, "level": ArgType.NUMBER},
          notes="Sets the absolute contour level (map units). " + ACTIVE_MAP_NOTE
                + " Add \"sigma\" to contour in RMSD units instead.")
 def contour_absolute(level: str, map: Optional[str] = None) -> str:
@@ -64,13 +69,13 @@ def contour_absolute(level: str, map: Optional[str] = None) -> str:
     return f"Contoured map {imol} at {lvl:g}"
 
 
-@command(r"(?:(?:make )?(?:a )?smoother copy(?: of)?|smooth(?:en)?)"
-         r"(?: map)?(?: (?P<map>(?!by\b|x\b)\S+))?"
-         r"(?:(?: by| x) (?P<factor>[\d.]+))?$",
-         examples=["make a smoother copy of map 1", "smooth map 1 by 2",
-                   "smooth map"],
+@command(template=["smooth map", "smooth map by {factor}",
+                   "smooth map {map}", "smooth map {map} by {factor}"],
+         examples=["smooth map 1 by 2", "smooth map"],
          category=CATEGORY,
-         arg_types={"map": ArgType.MAP},
+         arg_types={"map": ArgType.MAP, "factor": ArgType.NUMBER},
+         synonyms={"smooth": ["smoothen", "make a smoother copy of", "make smoother copy of"],
+                   "by": ["x"]},
          notes="Interpolates the map onto a finer grid, making a new map "
                "molecule and leaving the original alone. The factor "
                "multiplies the existing grid sampling (the default is 1.25, "
@@ -93,7 +98,7 @@ def smooth_map(map: Optional[str] = None, factor: Optional[str] = None) -> str:
     return f"Made map {imol_new}: map {imol} smoothed by a factor of {mult:g}"
 
 
-@command(r"colou?r map(?: (?P<map>\S+))? (?P<colour>\S+)",
+@command(template="colour map [{map}] {colour}",
          examples=["colour map 1 blue", "colour map cyan"],
          category=CATEGORY,
          arg_types={"map": ArgType.MAP, "colour": ArgType.COLOUR},
@@ -107,7 +112,9 @@ def colour_map(colour: str, map: Optional[str] = None) -> str:
     return f"Coloured map {imol} {colour.lower()}"
 
 
-@command(r"(?:make (?:map )?)?(?:map (?P<map>\S+) )?(?:is )?(?:a )?difference map$",
+@command(template=["map {map} is a difference map",
+                   "make [a] difference map",
+                   "make map {map} [a] difference map"],
          examples=["map 1 is a difference map", "make map 2 a difference map"],
          category=CATEGORY,
          arg_types={"map": ArgType.MAP},

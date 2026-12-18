@@ -86,6 +86,7 @@ void print_help() {
              << "            [--title some-title]\n"
              << "            [--command command-script]\n"
              << "            [--command-terminal]\n"
+             << "            [--enable-coot-assistant]\n"
              << "            [--small-screen]\n"
              << "            [--splash-screen]\n"
              << "            [--stereo]\n"
@@ -146,6 +147,7 @@ parse_command_line(int argc, char ** argv ) {
       {"buster", 1, 0, 0},
       {"command", 1, 0, 0},
       {"command-terminal", 0, 0, 0},
+      {"enable-coot-assistant", 0, 0, 0},
       {"ccp4-project", 1, 0, 0},
       {"dictionary", 1, 0, 0},
       {"dictionary-with-mol", 1, 0, 0},
@@ -347,6 +349,8 @@ parse_command_line(int argc, char ** argv ) {
                                  }  else {
                                     if (arg_str == "no-startup-scripts") {
                                        graphics_info_t::run_startup_scripts_flag = false;
+                                    } else if (arg_str == "enable-coot-assistant") {
+                                       graphics_info_t::enable_coot_assistant_flag = true;
                                     } else {
                                        if (arg_str == "no-graphics") {
                                           cld.do_graphics = false; // 20220409-PE it's already false now

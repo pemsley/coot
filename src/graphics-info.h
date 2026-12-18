@@ -121,6 +121,8 @@
 #include "coot-utils/coot-coord-utils.hh"
 #include "coot-utils/coot-coord-extras.hh"
 #include "coot-utils/atom-overlaps.hh"
+#include "coot-utils/selection-language.hh"
+#include "named-selection.hh"
 
 #include "positioned-widgets.h"
 
@@ -1336,6 +1338,7 @@ public:
    static short int run_state_file_status;
    static bool state_file_was_run_flag;
    static bool run_startup_scripts_flag;
+   static bool enable_coot_assistant_flag;
 
 
    // Go To Atom
@@ -4031,6 +4034,39 @@ string   static std::string sessionid;
    void setup_rama_balls();
    void update_rama_balls(std::vector<Instanced_Markup_Mesh_attrib_t> *balls_p);
 
+   static std::map<std::string, coot::named_selection_t> named_selections;
+   static std::string current_selection_name;
+   static int selection_pick_mode;
+   static Instanced_Markup_Mesh mesh_for_selection_halos;
+   static unsigned int selection_halos_capacity;
+   static bool selection_halos_need_update;
+   static glm::vec3 selection_halo_colour;
+   static std::string selection_style;
+   static coot::selection::context_t make_selection_context();
+   static coot::selection::atom_mask_t named_selection_mask(const coot::named_selection_t &selection);
+   static coot::selection::result_t evaluate_selection_expression(const std::string &expression);
+   static void set_named_selection(const std::string &name, const std::string &expression,
+                                   const coot::selection::atom_mask_t &mask);
+   static void add_atoms_to_named_selection(const std::string &name, int imol, const std::vector<mmdb::Atom *> &atoms);
+   static void toggle_atoms_in_named_selection(const std::string &name, int imol, const std::vector<mmdb::Atom *> &atoms);
+   static void delete_named_selection(const std::string &name);
+   static std::vector<mmdb::Atom *> named_selection_atoms(const std::string &name, int imol);
+   static std::vector<mmdb::Atom *> atoms_for_selection_pick(int imol, mmdb::Atom *picked_atom);
+   static void molecule_changed_for_selections(int imol);
+   static void draw_selection_halos(stereo_eye_t eye);
+   static Mesh mesh_for_selection_outline;
+   static void draw_selection_outline(stereo_eye_t eye);
+   static std::pair<double, double> selection_press_position;
+   static bool selection_box_active;
+   static std::pair<double, double> selection_box_start;
+   static std::pair<double, double> selection_box_end;
+   static LinesMesh lines_mesh_for_selection_box;
+   static bool lines_mesh_for_selection_box_is_set_up;
+   static bool selection_click_allowed();
+   static void toggle_picked_atom_in_current_selection();
+   static void add_atoms_in_selection_box();
+   static void draw_selection_box();
+
    static bool all_atom_contact_dots_ignore_water_flag; // false by default
    static bool all_atom_contact_dots_do_vdw_surface; // false by default
    static float contact_dots_density; // 1 by default
@@ -4187,6 +4223,7 @@ string   static std::string sessionid;
    static Shader shader_for_symmetry_atoms_bond_lines;
    static Shader shader_for_lines;
    static Shader shader_for_rama_balls;
+   static Shader shader_for_selection_halos;
    static Shader shader_for_particles;
    static Shader shader_for_instanced_objects;
    static Shader shader_for_extra_distance_restraints;

@@ -5165,8 +5165,10 @@ molecule_class_info_t::split_residue(int atom_index, int alt_conf_split_type) {
          if (is_from_shelx_ins_flag)
             use_residue_mol_flag = 1;
 
-         split_residue_then_rotamer(res_copy, altconf, residue_alt_confs, residue_mol,
-                                    use_residue_mol_flag);
+         std::string new_altconf = split_residue_then_rotamer(res_copy, altconf, residue_alt_confs,
+                                                              residue_mol, use_residue_mol_flag);
+         if (! new_altconf.empty())
+            pr = std::pair<bool, std::string>(true, new_altconf);
 
       } else {
          // we don't have all the atoms in the residue to do a
@@ -5412,7 +5414,7 @@ molecule_class_info_t::split_residue_internal(mmdb::Residue *residue, const std:
 // all_altconfs are all the altconfs in that residue (used so that we
 // can find a new altconf for the new atoms).
 //
-void
+std::string
 molecule_class_info_t::split_residue_then_rotamer(mmdb::Residue *residue, const std::string &altconf,
                                                   const std::vector<std::string> &all_residue_altconfs,
                                                   atom_selection_container_t residue_mol_asc,
@@ -5492,10 +5494,12 @@ molecule_class_info_t::split_residue_then_rotamer(mmdb::Residue *residue, const 
       // g.do_rotamers(atom_index, imol_no); // this imol, obviously.
       mmdb:: Atom *aa = atom_sel.atom_selection[atom_index];
       g.do_rotamers(imol_no, aa); // this imol, obviously.
+      return new_altconf;
    } else {
       std::cout << "ERROR bad atom index in split_residue_then_rotamer: "
                 << atom_index << std::endl;
    }
+   return std::string();
 }
 
 // We just added a new atom to a residue, now we need to adjust the

@@ -16,28 +16,12 @@
 
 """Expose the command registry to a tool-calling language model.
 
-This is the bridge that lets a small local model (Gemma, Qwen, ...) drive
-Coot: it turns each :func:`~coot_commands.registry.command` into an
-OpenAI-style *tool* (a JSON schema of name, description and parameters)
+Turns each :func:`~coot_commands.registry.command` into an OpenAI-style *tool*
 and runs a tool call the model emits back through the registered handler.
 
-Nothing here talks to a model or a network - see :mod:`coot_commands.agent`
-for the loop that does.  Keeping the bridge separate means it is pure
-Python and unit-testable without Coot or a model server: the command
-modules ``try: import coot / except ImportError: coot = None``, so the
-schemas build and (side-effect-free) handlers run standalone.
-
-Why not hand the model Coot's ~400 raw API functions?  A 7-8B model
-degrades badly past a few dozen tools.  The curated ``@command`` set - each
-with a one-line description and example phrasings - is a far better tool
-surface, and :func:`command_tools` accepts a *names* subset so a future
-retrieval step can narrow it further per request.
-
 The handler signature is the source of truth for a command's parameters:
-by convention it mirrors the regex's named groups (e.g.
-``go_to_residue(chain, resno, model=None)``), so :func:`inspect.signature`
-yields both the parameter list and which are required (no default) versus
-optional (default ``None``, resolved to the active molecule).
+required (no default) versus optional (default ``None``, resolved to the
+active molecule).
 """
 
 from __future__ import annotations
@@ -48,30 +32,35 @@ from typing import Any, Dict, Iterable, List, Optional
 from coot_commands.registry import Command, all_commands
 from coot_commands.types import ArgType, CommandError
 
-# JSON-schema parameter descriptions per argument kind.  The value the model
-# supplies is always coerced to a string before the handler sees it (handlers
-# expect the same strings the regex would capture), so every parameter is typed
-# "string"; the ArgType only enriches the human-readable description.
+# The value the model supplies is always coerced to a string before the
+# handler sees it (handlers expect the same strings the regex would capture),
+# so every parameter is typed "string".
 _ARG_DESCRIPTIONS = {
     ArgType.MODEL: "Model (molecule) number, e.g. \"0\".",
     ArgType.MAP: "Map (molecule) number, e.g. \"1\".",
     ArgType.COLOUR: "A colour name, e.g. \"red\" or \"sky blue\".",
+    ArgType.RESIDUE: "A residue: chain and number, e.g. \"A/45\", or a CID "
+                     "such as \"/0/A/45/CB\" (molecule 0, atom CB).",
+    ArgType.SELECTION: "A named selection (e.g. \"pocket\") or a plain-English description of "
+                       "atoms, e.g. \"residues near the ligand\", \"chain A side chains\", "
+                       "\"A45 and A50\", \"waters within 3.5 Å of A45\", "
+                       "\"Ramachandran outliers in chain B\", \"residues with B-factor above 60\".",
+    ArgType.SELECTION_NAME: "The name of a selection made earlier, e.g. \"pocket\".",
+    ArgType.NAME: "A new name: one word, not a keyword and not like a residue (A45).",
+    ArgType.NUMBER: "A number, e.g. \"3\" or \"2.5\".",
 }
 
-# What to add for an optional argument of a given kind: the fallback the shared
-# resolvers apply when the model omits it (see coot_commands.types).
+# The fallback the shared resolvers apply when the model omits an optional
+# argument (see coot_commands.types).
 _ARG_OMIT_HINTS = {
     ArgType.MODEL: " Omit to act on the active model.",
     ArgType.MAP: " Omit to use the map set for refinement.",
+    ArgType.RESIDUE: " Omit to act on the residue at the centre of the screen.",
 }
 
 
 def _handler_params(cmd: Command) -> List[inspect.Parameter]:
-    """The command's real arguments: named handler params, minus ``**kwargs``.
-
-    Some handlers accept ``**_`` (they take no arguments but must swallow the
-    named groups ``dispatch`` would pass); those contribute no tool parameters.
-    """
+    """The command's real arguments: named handler params, minus ``**kwargs``."""
     sig = inspect.signature(cmd.handler)
     return [p for p in sig.parameters.values()
             if p.kind in (inspect.Parameter.POSITIONAL_OR_KEYWORD,
@@ -92,12 +81,7 @@ def _param_schema(cmd: Command, param: inspect.Parameter) -> Dict[str, Any]:
 
 
 def _description(cmd: Command) -> str:
-    """The tool description: the command's help plus its example phrasings.
-
-    Example phrasings matter a lot for a small model - they show the natural
-    language that maps to this command, so the model can pick the right tool
-    from an ambiguous request.
-    """
+    """The tool description: the command's help plus its example phrasings."""
     text = (cmd.help_text or cmd.description or cmd.name).strip()
     if cmd.examples:
         text += "\n\nExample phrasings: " + "; ".join(
@@ -127,12 +111,7 @@ def command_to_tool(cmd: Command) -> Dict[str, Any]:
 
 
 def _commands_by_name() -> Dict[str, Command]:
-    """Map tool name -> command, keeping the first on a name clash.
-
-    Tool names must be unique; two commands sharing a handler ``__name__``
-    (different modules, same function name) would otherwise collide, so we keep
-    the first-registered and skip the rest.
-    """
+    """Map tool name -> command, keeping the first on a name clash."""
     by_name: Dict[str, Command] = {}
     for cmd in all_commands():
         by_name.setdefault(cmd.name, cmd)
@@ -142,9 +121,7 @@ def _commands_by_name() -> Dict[str, Command]:
 def command_tools(names: Optional[Iterable[str]] = None) -> List[Dict[str, Any]]:
     """Return tool definitions for the registered commands.
 
-    Pass *names* to expose only a subset (e.g. the output of a retrieval step
-    that picked the commands relevant to a request); by default every command
-    is exposed.
+    Pass *names* to expose only a subset; by default every command is exposed.
     """
     by_name = _commands_by_name()
     selected = list(by_name) if names is None else [n for n in names if n in by_name]
@@ -152,13 +129,7 @@ def command_tools(names: Optional[Iterable[str]] = None) -> List[Dict[str, Any]]
 
 
 # Custom (context/query) tools: agent-only tools that are NOT @command regex
-# handlers. A command is an ACTION triggered by typed or spoken language; a
-# custom tool is typically a QUERY returning live context - e.g. the residue at
-# the centre of the screen - so the model can resolve deictic references like
-# "here", "this residue" or "the current position" before it acts. Register one
-# with @custom_tool (see coot_commands.context_tools). They are always exposed
-# to the model (never dropped by retrieval), since such context is relevant
-# regardless of how a request is worded.
+# handlers. They are always exposed to the model (never dropped by retrieval).
 _CUSTOM_TOOLS: Dict[str, Dict[str, Any]] = {}
 
 
@@ -167,8 +138,8 @@ def custom_tool(name: str, description: str,
     """Register *handler* as an agent tool named *name*.
 
     *parameters* is a JSON-schema object for the arguments (default: none).  The
-    handler returns a result string (like a command handler); it receives the
-    model-supplied arguments as keyword arguments.
+    handler returns a result string; it receives the model-supplied arguments
+    as keyword arguments.
     """
     schema_params = parameters or {"type": "object", "properties": {}}
 
@@ -211,11 +182,9 @@ def execute_tool(name: str, arguments: Optional[Dict[str, Any]] = None) -> str:
     Returns the handler's result string, or a readable error string (never
     raises) so the agent loop can feed failures straight back to the model.
 
-    Command arguments are coerced to strings and passed by the handler's
-    parameter name, mirroring exactly what ``registry.dispatch`` passes from a
-    regex ``groupdict`` - a missing argument arrives as ``None`` and the shared
-    resolvers fall back to the active molecule (or raise a clear
-    :class:`CommandError`).
+    Command arguments are coerced to strings, mirroring what
+    ``registry.dispatch`` passes from a regex ``groupdict``; a missing argument
+    arrives as ``None``.
     """
     arguments = arguments or {}
 

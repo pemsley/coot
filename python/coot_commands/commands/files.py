@@ -14,15 +14,7 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
 # Lesser General Public License for more details.
 
-"""Load files from disk by path.
-
-Reads a coordinate file (PDB/mmCIF), a map (CCP4/MRC), reflection data
-(MTZ) or a restraints dictionary straight from a file path, dispatching on
-the file extension - the same readers used by the File > Open menu.  A path
-containing a shell wildcard (``*``, ``?`` or ``[...]``) is expanded and every
-match is loaded.  For fetching structures from online databases by accession
-code, see :mod:`coot_commands.commands.fetch`.
-"""
+"""Load files from disk by path."""
 
 from __future__ import annotations
 
@@ -38,16 +30,12 @@ except ImportError:
     coot = None
 
 
-CATEGORY = "Files"
+CATEGORY = "Files & models"
 
-# Extensions we recognise, grouped by the reader they map to.  The check is
-# on the lower-cased name, and a trailing ".gz" is stripped first, so
-# "model.pdb.gz" is treated as ".pdb".
 _COORD_EXTS = (".pdb", ".ent", ".cif", ".mmcif", ".pdbx")
+_PDBQT_EXTS = (".pdbqt",)
 _MAP_EXTS = (".map", ".ccp4", ".mrc")
 _MTZ_EXTS = (".mtz",)
-
-# Characters that make a path a shell glob rather than a single file.
 _GLOB_CHARS = "*?["
 
 
@@ -58,12 +46,7 @@ def _clean_path(path: str) -> str:
 
 
 def _resolve_paths(raw: str) -> list[str]:
-    """Turn a raw path argument into a list of existing files.
-
-    A wildcard (``*``, ``?`` or ``[...]``) is expanded with :mod:`glob`, so
-    "load /data/*.pdb" loads every matching file; a plain path yields a
-    single-element list.  Raises :class:`CommandError` if nothing matches.
-    """
+    """Turn a raw path argument into a list of existing files."""
     path = _clean_path(raw)
     if any(c in path for c in _GLOB_CHARS):
         matches = sorted(m for m in glob.glob(path) if os.path.isfile(m))
@@ -91,15 +74,19 @@ def _name(imol: int) -> str:
 def _load_one(path: str) -> str:
     """Read a single coordinate/map/MTZ file, returning a report line.
 
-    Raises :class:`CommandError` if the extension is unknown or the reader
-    reports failure.  Assumes ``coot`` is available (callers handle the
-    headless case).
+    Assumes ``coot`` is available (callers handle the headless case).
     """
     ext = _extension(path)
     base = os.path.basename(path)
 
     if ext in _COORD_EXTS:
         imol = coot.handle_read_draw_molecule_with_recentre(path, 1)
+        if imol < 0 or not coot.is_valid_model_molecule(imol):
+            raise CommandError(f"could not read coordinates from {path}")
+        return f"Loaded {base} as model {imol} ({_name(imol)})"
+
+    if ext in _PDBQT_EXTS:
+        imol = coot.read_pdbqt(path)
         if imol < 0:
             raise CommandError(f"could not read coordinates from {path}")
         return f"Loaded {base} as model {imol} ({_name(imol)})"
@@ -111,6 +98,11 @@ def _load_one(path: str) -> str:
         return f"Loaded {base} as map {imol}"
 
     if ext in _MTZ_EXTS:
+        if not coot.mtz_file_has_phases_p(path):
+            if not coot.use_graphics_interface_state():
+                raise CommandError(f"{base} has no map coefficients")
+            coot.manage_column_selector(path)
+            return f"{base} has no map coefficients - pick the columns in the column selector"
         imols = coot.auto_read_make_and_draw_maps(path)
         loaded = [m for m in imols if isinstance(m, int) and m >= 0]
         if not loaded:
@@ -124,13 +116,14 @@ def _load_one(path: str) -> str:
 
 # Restraints dictionary - matched before the generic loader below so an
 # explicit "load dictionary foo.cif" doesn't get read as coordinates.
-@command(r"(?:load|open|read|import) "
-         r"(?:cif )?(?:dict(?:ionary)?|restraints?|monomer(?: library)?|geometry) "
-         r"(?P<path>.+)",
+@command(template="load dictionary {path=.+}",
          examples=["load dictionary /path/to/LIG.cif",
                    "load dictionary ~/dict/*.cif"],
          category=CATEGORY,
          arg_types={"path": ArgType.PATH},
+         synonyms={"load": ["open", "read", "import"],
+                   "dictionary": ["cif dictionary", "dict", "restraints", "restraint",
+                                  "monomer", "monomer library", "geometry"]},
          notes="Reads one or more restraints (monomer) dictionaries, the same "
                "as File > Import CIF dictionary. A wildcard loads every match.")
 def load_dictionary(path: str) -> str:
@@ -144,19 +137,17 @@ def load_dictionary(path: str) -> str:
     return f"Loaded dictionary {names}"
 
 
-# Only fire when the argument looks like a path - the first token contains a
-# '/', '~', '.' or a wildcard, or ends in a known extension. This keeps the
+# Only fire when the argument looks like a path. This keeps the
 # verbs "open" and "read" from shadowing word commands like "open sequence" /
 # "open validation", and lets "load tutorial" fall through to its own handler.
-@command(r"(?:load|open|read) "
-         r"(?=\S*[/~.*?\[]|\S+\.(?:pdb|ent|cif|mmcif|pdbx|map|ccp4|mrc|mtz)\b)"
-         r"(?P<path>.+)",
+@command(template="load {path=(?=\\S*[/~.*?\\[]).+}",
          examples=["load /path/to/model.cif",
                    "load ~/structures/4hhb.pdb",
                    "load /path/to/*.pdb",
                    "load /path/to/data.mtz"],
          category=CATEGORY,
          arg_types={"path": ArgType.PATH},
+         synonyms={"load": ["open", "read"]},
          notes="Loads a file from disk by path, choosing the reader from the "
                "extension: coordinates (.pdb, .ent, .cif, .mmcif, .pdbx), a "
                "map (.map, .ccp4, .mrc) or reflection data (.mtz). A trailing "

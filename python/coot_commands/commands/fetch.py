@@ -14,95 +14,90 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
 # Lesser General Public License for more details.
 
-"""Commands that fetch structures from online databases.
-
-These wrap the fetch helpers in :mod:`get_ebi` (the same code the File >
-Fetch menu uses): the PDBe for coordinates and EDS maps, and PDB-REDO for
-re-refined models and maps.
-"""
+"""Commands that fetch structures from online databases."""
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, Callable
 
 from coot_commands.registry import command
-from coot_commands.types import CommandError
+from coot_commands.types import ArgType, CommandError
 
 try:
     import coot
 except ImportError:
     coot = None
 
-CATEGORY = "Fetch"
+CATEGORY = "Files & models"
 
 
-def _get_ebi() -> Any:
-    """Import the get_ebi helper module, or raise a readable error."""
-    try:
-        import get_ebi
-        return get_ebi
-    except ImportError as e:
-        raise CommandError(f"fetch is unavailable ({e})")
-
-
-def _report(code: str, result: Any, what: str) -> str:
-    """Turn a get_ebi return value into a user message.
-
-    The helpers return a molecule number, a list of molecule numbers, or
-    ``False`` on failure.
-    """
+def _fetched(code: str, what: str, fetch: Callable[[], Any]) -> str:
+    """Run *fetch* and report the molecules it added."""
+    if coot is None:
+        raise CommandError("fetch is unavailable (the Coot API is not loaded)")
+    before = coot.graphics_n_molecules()
+    fetch()
+    added = [i for i in range(before, coot.graphics_n_molecules()) if coot.is_valid_model_molecule(i)
+             or coot.is_valid_map_molecule(i)]
     code = code.upper()
-    if result is False or result is None:
-        return f"Could not fetch {code} ({what})"
-    if isinstance(result, (list, tuple)):
-        loaded = [m for m in result if isinstance(m, int) and m >= 0]
-        return f"Fetched {code} ({what}) into molecules {loaded}"
-    if isinstance(result, int) and result >= 0:
-        return f"Fetched {code} ({what}) as model {result}"
-    return f"Fetched {code} ({what})"
+    if not added:
+        raise CommandError(f"could not fetch {code} ({what})")
+    if len(added) == 1:
+        return f"Fetched {code} ({what}) as molecule {added[0]}"
+    return f"Fetched {code} ({what}) into molecules {added}"
 
 
-@command(r"fetch (?:pdb[- ]?redo )?(?P<code>\w{4,})(?: from)? pdb[- ]?redo|"
-         r"fetch pdb[- ]?redo (?P<code2>\w{4,})",
-         examples=["fetch 1abc from pdb-redo", "fetch pdb-redo 1abc"],
+@command(template="fetch {code=\\w{4,}} [from] pdb-redo",
+         examples=["fetch 1abc from pdb-redo"],
          category=CATEGORY,
+         arg_types={"code": ArgType.NAME},
          notes="Fetches the re-refined model and maps from PDB-REDO.")
-def fetch_pdb_redo(code: Optional[str] = None, code2: Optional[str] = None) -> str:
+def fetch_pdb_redo(code: str) -> str:
     """Fetch a re-refined model and maps from PDB-REDO."""
-    acc = code if code is not None else code2
-    result = _get_ebi().get_pdb_redo(acc.lower())
-    return _report(acc, result, "PDB-REDO")
+    return _fetched(code, "PDB-REDO", lambda: coot.fetch_pdb_redo(code.lower()))
 
 
-@command(r"fetch (?:eds )?maps? (?:for )?(?P<code>\w{4,})|"
-         r"fetch (?:pdb )?(?P<code2>\w{4,}) (?:and|with|\+) maps?",
-         examples=["fetch 1abc and map", "fetch map for 1abc"],
+@command(template="fetch [pdb] {code=\\w{4,}} and map",
+         examples=["fetch 1abc and map"],
          category=CATEGORY,
+         arg_types={"code": ArgType.NAME},
+         synonyms={"and": ["with", "+"], "map": ["maps"]},
          notes="Fetches coordinates and the 2Fo-Fc / Fo-Fc maps from the "
                "Electron Density Server (EDS).")
-def fetch_pdb_and_map(code: Optional[str] = None, code2: Optional[str] = None) -> str:
+def fetch_pdb_and_map(code: str) -> str:
     """Fetch coordinates and maps (via EDS)."""
-    acc = code if code is not None else code2
-    result = _get_ebi().get_eds_pdb_and_mtz(acc.lower())
-    return _report(acc, result, "PDB + map")
+    def fetch() -> None:
+        coot.network_get_accession_code_entity(code.lower(), 0)
+        coot.network_get_accession_code_entity(code.lower(), 1)
+    before = coot.graphics_n_molecules() if coot is not None else 0
+    result = _fetched(code, "PDB + map", fetch)
+    if coot is not None and not any(coot.is_valid_map_molecule(i)
+                                    for i in range(before, coot.graphics_n_molecules())):
+        result += " - but no map was available"
+    return result
 
 
-@command(r"fetch (?:pdb )?(?P<code>\w{4,})",
+@command(template="fetch [pdb] {code=\\w{4,}}",
          examples=["fetch 1abc", "fetch pdb 4hhb"],
          category=CATEGORY,
+         arg_types={"code": ArgType.NAME},
          notes="Fetches coordinates from the PDBe. Add \"and map\" to also "
                "fetch maps, or \"from pdb-redo\" for the re-refined version.")
 def fetch_pdb(code: str) -> str:
     """Fetch coordinates from the PDBe."""
-    result = _get_ebi().get_ebi_pdb(code.lower())
-    return _report(code, result, "PDB")
+    return _fetched(code, "PDB", lambda: coot.network_get_accession_code_entity(code.lower(), 0))
 
 
-@command(r"fetch (?:monomer |ligand |pdb )?(?P<code>\w{3})",
+@command(template="fetch [monomer] {code=\\w{3}}",
          examples=["fetch 3GP", "fetch monomer ATP"],
          category=CATEGORY,
+         arg_types={"code": ArgType.NAME},
+         synonyms={"monomer": ["ligand"]},
          notes="Fetches a monomer (by 3-letter code) from the CCD dictionary. "
                "Four-or-more character codes are treated as PDB accessions.")
 def fetch_monomer(code: str) -> str:
     """Fetch a monomer from the CCD dictionary."""
-    return _report(code, coot.get_monomer(code.upper()), "monomer")
+    def fetch() -> None:
+        if not coot.is_valid_model_molecule(coot.get_monomer(code.upper())):
+            coot.get_monomer_molecule_by_network_and_dict_gen(code.upper())
+    return _fetched(code, "monomer", fetch)
