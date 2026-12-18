@@ -46,6 +46,8 @@ def contour_sigma(level: str, map: Optional[str] = None) -> str:
     """Set a map's contour level in sigma."""
     imol = resolve_map(map)
     lvl = as_float(level, "contour level")
+    if lvl <= 0:
+        raise CommandError(f"the contour level in sigma must be more than 0, got {lvl:g}")
     if coot is not None:
         coot.set_contour_level_in_sigma(imol, lvl)
     return f"Contoured map {imol} at {lvl:g} sigma"

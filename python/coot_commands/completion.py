@@ -301,7 +301,7 @@ def _extend_forced(fixed: List[str]) -> List[str]:
         nxt, free = _gather(fixed, "")
         if len(nxt) != 1 or free:
             break
-        value, (_, is_arg) = next(iter(nxt.items()))
+        value, (_, is_arg, _) = next(iter(nxt.items()))
         if is_arg:
             break
         fixed = fixed + [value]

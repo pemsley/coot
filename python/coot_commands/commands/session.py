@@ -142,7 +142,14 @@ def load_tutorial(**_: Optional[str]) -> str:
     # reason rather than failing the whole command.
     from coot_commands.commands.settings import start_updating_maps
     try:
-        return f"{summary}. {start_updating_maps()}"
+        new_data = [int(i) for i in new_maps if coot.map_is_difference_map(int(i)) != 1]
+        new_diff = [int(i) for i in new_maps if coot.map_is_difference_map(int(i)) == 1]
+        if new_data:
+            coot.set_imol_refinement_map(new_data[0])
+        return "{}. {}".format(summary, start_updating_maps(
+            int(new_models[0]) if new_models else None,
+            new_data[0] if new_data else None,
+            new_diff[0] if new_diff else None))
     except CommandError as e:
         return (f"{summary}. Could not turn on updating maps ({e}) - turn "
                 f"them on yourself with 'set updating maps on'")

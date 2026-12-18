@@ -41,7 +41,7 @@ def _fetched(code: str, what: str, fetch: Callable[[], Any]) -> str:
              or coot.is_valid_map_molecule(i)]
     code = code.upper()
     if not added:
-        return f"Could not fetch {code} ({what})"
+        raise CommandError(f"could not fetch {code} ({what})")
     if len(added) == 1:
         return f"Fetched {code} ({what}) as molecule {added[0]}"
     return f"Fetched {code} ({what}) into molecules {added}"

@@ -29,7 +29,7 @@ from typing import Dict, List, Optional, Tuple
 from coot_commands import focus
 from coot_commands import residues as res_mod
 from coot_commands.registry import command
-from coot_commands.types import (ArgType, CommandError, NoMatch, _require_coot,
+from coot_commands.types import (COLOURS, ArgType, CommandError, NoMatch, _require_coot,
                                  resolve_colour, resolve_selection,
                                  selection_names)
 
@@ -94,6 +94,8 @@ SELECTION_LANGUAGE_NOTE = (
 
 def _store(name: str, expression: str) -> None:
     c = _require_coot()
+    if c.count_atoms_in_selection(expression) == 0:
+        raise CommandError(f"'{expression}' selects no atoms")
     if c.select_atoms(name, expression) < 0:
         raise CommandError(f"Couldn't select {expression!r}: {c.selection_last_error()}")
 
@@ -371,6 +373,9 @@ def zoom_selection(sel: str) -> str:
          notes="Switches the model to user-defined colours. " + SELECTION_NOTE)
 def colour_selection(sel: str, colour: str) -> str:
     """Colour the atoms of a selection."""
+    words = f"{sel} {colour}".split()
+    if words[-1].lower() in COLOURS:
+        sel, colour = " ".join(words[:-1]), words[-1]
     resolve_selection(sel)
     c = _require_coot()
     rgb = resolve_colour(colour)

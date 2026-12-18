@@ -58,7 +58,7 @@ def _fit_ligand(comp_id: str, imol_protein: int, imol_map: int,
     solutions = list(solutions) if isinstance(solutions, (list, tuple)) else []
 
     # The input ligand molecule was only needed as a search template.
-    coot.set_mol_displayed(imol_ligand, 0)
+    coot.close_molecule(imol_ligand)
 
     where = "at the view centre" if here else f"across map {imol_map}"
     if not solutions:

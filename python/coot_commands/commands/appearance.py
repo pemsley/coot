@@ -25,7 +25,7 @@ from typing import Optional
 
 from coot_commands.registry import command
 from coot_commands.types import (as_int, as_float, resolve_model, resolve_colour,
-                                 ArgType, ACTIVE_MODEL_NOTE)
+                                 ArgType, ACTIVE_MODEL_NOTE, CommandError)
 
 try:
     import coot
@@ -41,6 +41,12 @@ def _on(state: Optional[str]) -> int:
     if state is None:
         return 1
     return 0 if state.lower() in ("off", "disable", "disabled", "false", "0") else 1
+
+
+def _at_least(v, low: float, what: str, strict: bool = False):
+    if v < low or (strict and v == low):
+        raise CommandError(f"{what} must be {'above' if strict else 'at least'} {low:g}, got {v:g}")
+    return v
 
 
 def _draw() -> None:
@@ -136,6 +142,7 @@ def set_ambient_occlusion(state: Optional[str] = None) -> str:
 def set_ambient_occlusion_strength(value: str) -> str:
     """Set the ambient-occlusion (SSAO) strength."""
     v = as_float(value, "ambient occlusion strength")
+    _at_least(v, 0, "ambient occlusion strength")
     _call("set_ssao_strength", v)
     return f"Ambient occlusion strength {v:g}"
 
@@ -150,6 +157,7 @@ def set_ambient_occlusion_strength(value: str) -> str:
 def set_ambient_occlusion_radius(value: str) -> str:
     """Set the ambient-occlusion (SSAO) sampling radius."""
     v = as_float(value, "ambient occlusion radius")
+    _at_least(v, 0, "ambient occlusion radius", True)
     _call("set_ssao_radius", v)
     return f"Ambient occlusion radius {v:g}"
 
@@ -178,6 +186,7 @@ def set_ambient_occlusion_bias(value: str) -> str:
 def set_ambient_occlusion_samples(value: str) -> str:
     """Set the number of ambient-occlusion kernel samples."""
     v = as_int(value, "ambient occlusion samples")
+    _at_least(v, 1, "ambient occlusion samples")
     _call("set_ssao_kernel_n_samples", v)
     return f"Ambient occlusion samples {v}"
 
@@ -192,6 +201,7 @@ def set_ambient_occlusion_samples(value: str) -> str:
 def set_ambient_occlusion_blur(value: str) -> str:
     """Set the ambient-occlusion blur size."""
     v = as_int(value, "ambient occlusion blur")
+    _at_least(v, 0, "ambient occlusion blur")
     _call("set_ssao_blur_size", v)
     return f"Ambient occlusion blur {v}"
 
@@ -205,6 +215,7 @@ def set_ambient_occlusion_blur(value: str) -> str:
 def set_shadow_strength(value: str) -> str:
     """Set the cast-shadow strength."""
     v = as_float(value, "shadow strength")
+    _at_least(v, 0, "shadow strength")
     _call("set_shadow_strength", v)
     return f"Shadow strength {v:g}"
 
@@ -218,6 +229,7 @@ def set_shadow_strength(value: str) -> str:
 def set_shadow_softness(value: str) -> str:
     """Set the shadow-edge softness."""
     v = as_int(value, "shadow softness")
+    _at_least(v, 0, "shadow softness")
     _call("set_shadow_softness", v)
     return f"Shadow softness {v}"
 
@@ -231,6 +243,7 @@ def set_shadow_softness(value: str) -> str:
 def set_shadow_resolution(value: str) -> str:
     """Set the shadow-map resolution multiplier."""
     v = as_int(value, "shadow resolution")
+    _at_least(v, 1, "shadow resolution")
     _call("set_shadow_resolution", v)
     return f"Shadow resolution {v}"
 
@@ -260,6 +273,7 @@ def set_depth_of_field(state: Optional[str] = None) -> str:
 def set_depth_of_field_strength(value: str) -> str:
     """Set the depth-of-field blur strength."""
     v = as_float(value, "depth of field strength")
+    _at_least(v, 0, "depth of field strength")
     _call("set_focus_blur_strength", v)
     return f"Depth of field strength {v:g}"
 
@@ -287,6 +301,7 @@ def set_depth_of_field_distance(value: str) -> str:
 def set_brightness(value: str) -> str:
     """Set the post-processing brightness."""
     v = as_float(value, "brightness")
+    _at_least(v, 0, "brightness", True)
     _call("set_effects_shader_brightness", v)
     return f"Brightness {v:g}"
 
@@ -300,6 +315,7 @@ def set_brightness(value: str) -> str:
 def set_gamma(value: str) -> str:
     """Set the post-processing gamma."""
     v = as_float(value, "gamma")
+    _at_least(v, 0, "gamma", True)
     _call("set_effects_shader_gamma", v)
     return f"Gamma {v:g}"
 
@@ -314,6 +330,7 @@ def set_gamma(value: str) -> str:
 def set_bond_smoothness(value: str) -> str:
     """Set the bond/atom mesh smoothness factor."""
     v = as_int(value, "bond smoothness")
+    _at_least(v, 1, "bond smoothness")
     _call("set_bond_smoothness_factor", v)
     return f"Bond smoothness {v}"
 
@@ -323,7 +340,7 @@ def set_bond_smoothness(value: str) -> str:
          examples=["set background to black", "background black", "set background white", "set background colour to 0.1 0.1 0.15"],
          category=CATEGORY,
          arg_types={"colour": ArgType.COLOUR, "r": ArgType.NUMBER, "g": ArgType.NUMBER, "b": ArgType.NUMBER},
-         notes="Background colour, by name (e.g. black, white, sky blue) or as "
+         notes="Background colour, by name (e.g. black, white, sky) or as "
                "three 0-1 RGB values. Black or near-black makes bright models "
                "pop; white suits print figures.")
 def set_background(colour: Optional[str] = None, r: Optional[str] = None,
@@ -334,6 +351,9 @@ def set_background(colour: Optional[str] = None, r: Optional[str] = None,
                             as_float(b, "blue"))
     else:
         red, green, blue = resolve_colour(colour or "black")
+    for name, c in (("red", red), ("green", green), ("blue", blue)):
+        if not 0 <= c <= 1:
+            raise CommandError(f"background {name} must be between 0 and 1, got {c:g}")
     _call("set_background_colour", red, green, blue)
     return f"Background colour ({red:g}, {green:g}, {blue:g})"
 

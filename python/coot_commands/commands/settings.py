@@ -55,6 +55,13 @@ def _save_preference(preference: int, value: Any) -> None:
         coot.preferences_internal_change_value_float(preference, float(value))
     coot.save_preferences()
 
+def _positive(value: float, what: str, upper: Optional[float] = None) -> float:
+    if value <= 0 or (upper is not None and value >= upper):
+        limit = f" and less than {upper:g}" if upper is not None else ""
+        raise CommandError(f"the {what} must be more than 0{limit}, got {value:g}")
+    return value
+
+
 def _read(getter: str) -> Optional[Any]:
     """Return the current value from a Coot getter, or ``None`` if unavailable."""
     if coot is None:
@@ -77,7 +84,7 @@ def _draw() -> None:
                "A whole number; the default is 5.")
 def set_bond_thickness(value: str) -> str:
     """Set the default bond (stick) thickness."""
-    t = as_int(value, "bond thickness")
+    t = int(_positive(as_int(value, "bond thickness"), "bond thickness"))
     if coot is not None:
         coot.set_default_bond_thickness(t)
         _save_preference(PREFERENCES_BONDS_THICKNESS, t)
@@ -105,7 +112,7 @@ def get_bond_thickness(**_: Optional[str]) -> str:
          notes="Size of on-screen labels: 1 (small), 2 (medium) or 3 (large).")
 def set_font_size(value: str) -> str:
     """Set the on-screen label font size."""
-    size = as_int(value, "font size")
+    size = int(_positive(as_int(value, "font size"), "font size"))
     if coot is not None:
         coot.set_font_size(size)
         _save_preference(PREFERENCES_FONT_SIZE, size)
@@ -134,7 +141,7 @@ def get_font_size(**_: Optional[str]) -> str:
                "the screen centre. Larger radii are slower to contour.")
 def set_map_radius(value: str) -> str:
     """Set the map display radius (Angstroms)."""
-    r = as_float(value, "map radius")
+    r = _positive(as_float(value, "map radius"), "map radius", 1000)
     if coot is not None:
         coot.set_map_radius(r)
         _save_preference(PREFERENCES_MAP_RADIUS, r)
@@ -166,7 +173,7 @@ def get_map_radius(**_: Optional[str]) -> str:
                "'make a smoother copy of map N'.")
 def set_map_sampling_rate(value: str) -> str:
     """Set the map sampling rate for maps read from now on."""
-    rate = as_float(value, "map sampling rate")
+    rate = _positive(as_float(value, "map sampling rate"), "map sampling rate")
     if coot is not None:
         coot.set_map_sampling_rate(rate)
         _save_preference(PREFERENCES_MAP_SAMPLING_RATE, rate)
@@ -197,7 +204,7 @@ def get_map_sampling_rate(**_: Optional[str]) -> str:
                "for difference maps.")
 def set_contour_step(value: str) -> str:
     """Set the contour-level scroll step for normal maps."""
-    step = as_float(value, "contour step")
+    step = _positive(as_float(value, "contour step"), "contour step")
     if coot is not None:
         coot.set_iso_level_increment(step)
         _save_preference(PREFERENCES_MAP_ISOLEVEL_INCREMENT, step)
@@ -226,7 +233,7 @@ def get_contour_step(**_: Optional[str]) -> str:
                "map.")
 def set_diff_contour_step(value: str) -> str:
     """Set the contour-level scroll step for difference maps."""
-    step = as_float(value, "difference map contour step")
+    step = _positive(as_float(value, "difference map contour step"), "difference map contour step")
     if coot is not None:
         coot.set_diff_map_iso_level_increment(step)
         _save_preference(PREFERENCES_DIFF_MAP_ISOLEVEL_INCREMENT, step)
@@ -261,6 +268,8 @@ def set_contour_level(value: str, map: Optional[str] = None,
     """Set the contour level of a map (absolute, or in sigma)."""
     imol = require_map(resolve_map(map))
     level = as_float(value, "contour level")
+    if sigma and level <= 0:
+        raise CommandError(f"the contour level in sigma must be more than 0, got {level:g}")
     if coot is not None:
         if sigma:
             coot.set_contour_level_in_sigma(imol, level)
@@ -310,6 +319,8 @@ def set_halo_colour(colour: Optional[str] = None, r: Optional[str] = None,
         rgb = (as_float(r, "red"), as_float(g, "green"), as_float(b, "blue"))
     else:
         rgb = resolve_colour(colour)
+    if not all(0 <= c <= 1 for c in rgb):
+        raise CommandError("colour values must be between 0 and 1")
     if coot is not None:
         coot.set_selection_halo_colour(*rgb)
     return f"Set halo colour to {_colour_text(rgb)}"
@@ -361,19 +372,23 @@ _UPDATING_NOTE = (
     "both. Only one updating-maps session can run at a time.")
 
 
-def start_updating_maps() -> str:
+def start_updating_maps(imol_model: Optional[int] = None, imol_data: Optional[int] = None,
+                        imol_diff: Optional[int] = None) -> str:
     """Wire up auto-updating maps for the active model, or raise.
 
     Public because 'load tutorial' turns updating maps on; it raises
     :class:`CommandError` when the molecules it needs are not there.
     """
-    imol_model = resolve_model()
-    imol_data = active_map()
+    if imol_model is None:
+        imol_model = resolve_model()
+    if imol_data is None:
+        imol_data = active_map()
     if coot is not None and coot.map_is_difference_map(imol_data) == 1:
         raise CommandError(
             f"map {imol_data} is a difference map; the refinement map must be "
             "the 2Fo-Fc map that carries the reflection data")
-    imol_diff = first_difference_map()
+    if imol_diff is None:
+        imol_diff = first_difference_map()
     if imol_diff is None:
         raise CommandError(
             "no difference map loaded - updating maps needs a difference (Fo-Fc) "

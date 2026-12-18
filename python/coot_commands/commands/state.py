@@ -21,6 +21,7 @@ from __future__ import annotations
 from typing import Optional
 
 from coot_commands.registry import command
+from coot_commands.types import CommandError
 
 try:
     import coot
@@ -37,7 +38,7 @@ CATEGORY = "Build & edit"
          notes="Undoes the last modification.")
 def undo(**_: Optional[str]) -> str:
     """Undo the last action."""
-    if coot is not None:
-        coot.apply_undo()
+    if coot is not None and not coot.apply_undo():
+        raise CommandError("nothing to undo")
     return "Undid the last action"
 

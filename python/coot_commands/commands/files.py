@@ -81,7 +81,7 @@ def _load_one(path: str) -> str:
 
     if ext in _COORD_EXTS:
         imol = coot.handle_read_draw_molecule_with_recentre(path, 1)
-        if imol < 0:
+        if imol < 0 or not coot.is_valid_model_molecule(imol):
             raise CommandError(f"could not read coordinates from {path}")
         return f"Loaded {base} as model {imol} ({_name(imol)})"
 

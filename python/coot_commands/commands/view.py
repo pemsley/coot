@@ -21,7 +21,7 @@ from __future__ import annotations
 from typing import Optional
 
 from coot_commands.registry import command
-from coot_commands.types import as_float, ArgType
+from coot_commands.types import as_float, ArgType, CommandError
 
 try:
     import coot
@@ -85,6 +85,8 @@ def toggle_fullscreen(**_: Optional[str]) -> str:
 def set_zoom(factor: str) -> str:
     """Set the view zoom factor."""
     f = as_float(factor, "zoom factor")
+    if f <= 0:
+        raise CommandError(f"zoom factor must be above 0, got {f:g}")
     if coot is not None:
         coot.set_zoom(f)
         coot.graphics_draw()

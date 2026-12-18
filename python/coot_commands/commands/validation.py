@@ -63,6 +63,10 @@ def _plural(n: int, word: str, plural: str = "") -> str:
     return f"{n} {word if n == 1 else plural or word + 's'}"
 
 
+def _percent(value: float) -> str:
+    return "<0.001%" if value < 0.001 else f"{value:.3f}%" if value < 0.1 else f"{value:.1f}%"
+
+
 def _xyz(point: Sequence[float]) -> str:
     return f"({point[0]:.1f}, {point[1]:.1f}, {point[2]:.1f})"
 
@@ -286,7 +290,7 @@ def _rama_outliers(imol: int) -> List[Found]:
             continue
         names = item[3] if len(item) > 3 and isinstance(item[3], (list, tuple)) else []
         name = str(names[1]).strip() if len(names) > 1 else ""
-        out.append(_residue_found(imol, residue, f"{item[2] * 100:.1f}% likely", name))
+        out.append(_residue_found(imol, residue, f"{_percent(item[2] * 100)} likely", name))
     return out
 
 
@@ -306,7 +310,7 @@ def _rotamer_outliers(imol: int) -> List[Found]:
         outlier_below = scoring.rotamer_band_for(name)[0]
         if percent < outlier_below:
             out.append(_residue_found(imol, (chain, resno, ins or ""),
-                                      f"{percent:.1f}% likely, outlier below {outlier_below:g}%"))
+                                      f"{_percent(percent)} likely, outlier below {outlier_below:g}%"))
     return out
 
 
@@ -421,6 +425,10 @@ def _crowded_waters(imol: int) -> List[Found]:
         residue = _atom_residue(centre)
         guess = f", looks like {guesses[residue]}" if residue in guesses else ""
         out.append(_residue_found(imol, residue, f"{_plural(len(_as_list(neighbours)), 'contact')}{guess}"))
+    listed = {f.residues[0] for f in out}
+    for residue, element in guesses.items():
+        if residue is not None and residue not in listed:
+            out.append(_residue_found(imol, residue, f"looks like {element}"))
     return out
 
 
@@ -449,7 +457,7 @@ def _with_scope(bases: Sequence[str]) -> List[str]:
 
 
 def _scoped(sel: Optional[str], near: Optional[str]) -> Optional[str]:
-    return f"residues {near} {sel}" if near and sel else sel
+    return f"residues near {sel}" if near and sel else sel
 
 
 @command(template=_with_scope(["check everything"]) + ["check model [{model}]"],
@@ -531,7 +539,7 @@ def check_c_beta(sel: Optional[str] = None, near: Optional[str] = None) -> str:
     return _run(C_BETA, _scoped(sel, near))
 
 
-@_check_command("check chiral [volumes]", "check chiral volumes",
+@_check_command("check chiral|chirals [volume|volumes]", "check chiral volumes",
                 "Lists chiral centres with the wrong handedness.",
                 synonyms={"chiral": ["chirals", "chirality"]})
 def check_chirals(sel: Optional[str] = None, near: Optional[str] = None) -> str:
@@ -655,6 +663,9 @@ def find_difference_map_peaks(model: Optional[str] = None, map: Optional[str] = 
                            "to get an Fo-Fc difference map first")
     if coot is None:
         return f"Searched for difference map peaks on map {imol_map}"
+    if not coot.map_is_difference_map(imol_map):
+        raise CommandError(f"map {imol_map} is not a difference map - name an Fo-Fc map, "
+                           "e.g. 'find difference map peaks in map 2'")
     try:
         coot.difference_map_peaks(imol_map, imol, level, 2.0, 1, 1, 1)
     except Exception:
@@ -686,6 +697,12 @@ def find_difference_map_peaks(model: Optional[str] = None, map: Optional[str] = 
                         "Use 'go to peak N' or 'next one' to look at them")
 
 
+def _sync_walk(noun: str, index: int) -> None:
+    global _walk_position
+    if 0 < index <= len(_walk) and _walk[index - 1].label.startswith(f"{noun} {index}:"):
+        _walk_position = index - 1
+
+
 def _go_to_numbered(n: str, noun: str, points: list, search: str) -> str:
     index = as_int(n, f"{noun} number")
     if not points:
@@ -694,6 +711,7 @@ def _go_to_numbered(n: str, noun: str, points: list, search: str) -> str:
         raise CommandError(f"{noun} {index} does not exist - there are {len(points)} "
                            f"(numbered 1 to {len(points)})")
     point = points[index - 1]
+    _sync_walk(noun, index)
     if coot is not None:
         coot.set_rotation_centre(*point)
     return f"Centred on {noun} {index} at {_xyz(point)}"
@@ -744,6 +762,7 @@ def go_to_clash(n: str) -> str:
                            f"(numbered 1 to {len(_last_clashes)})")
     imol, spec_1, spec_2 = _last_clashes[index - 1]
     pair = f"{_atom_label(imol, spec_1)} - {_atom_label(imol, spec_2)}"
+    _sync_walk("clash", index)
     if focus.show_contact(imol, spec_1, spec_2) is None:
         return f"Could not frame clash {index} ({pair})"
     return f"Framed clash {index}: {pair}"

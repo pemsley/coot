@@ -141,7 +141,7 @@ def _fix_one(imol: int, chain_id: str, res: int, ins: str, imol_map: int) -> str
                    f"was.")
     else:
         verdict = f"Kept the {best.label} result."
-    return (f"{chain_id}/{res} {name} of model {imol}: " + " ".join(steps)
+    return (f"{chain_id}/{res} {name} of model {imol}: " + "; ".join(steps)
             + f". {verdict} Now at {final.describe()}")
 
 

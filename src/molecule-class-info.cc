@@ -1768,7 +1768,7 @@ molecule_class_info_t::draw_parallel_plane_restraints_representation() {
 void
 molecule_class_info_t::set_show_unit_cell(bool state) {
 
-   if (state)
+   if (state && ! graphics_info_t::glareas.empty())
       setup_unit_cell();
    show_unit_cell_flag = state;
 

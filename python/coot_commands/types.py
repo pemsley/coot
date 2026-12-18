@@ -183,14 +183,14 @@ def resolve_model(value: Optional[str] = None) -> int:
     """Resolve a model reference to a molecule number (imol)."""
     if value is None or str(value).lower() in ("active", "this", "current", "it"):
         return active_model()
-    return as_int(value, "model number")
+    return require_model(as_int(value, "model number"))
 
 
 def resolve_map(value: Optional[str] = None) -> int:
     """Resolve a map reference to a molecule number, defaulting to the active map."""
     if value is None or str(value).lower() in ("active", "this", "current", "it"):
         return active_map()
-    return as_int(value, "map number")
+    return require_map(as_int(value, "map number"))
 
 
 def require_model(imol: int) -> int:

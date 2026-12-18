@@ -155,6 +155,10 @@ class _FakeCootFull(_FakeCoot):
 
     def backrub_rotamer(self, imol, chain_id, resno, ins_code, alt_conf):
         self.search["backrub"] = (imol, chain_id, resno, ins_code)
+        return 1
+
+    def close_molecule(self, imol):
+        self.search["closed"] = imol
 
     # --- superposition ---------------------------------------------------
     def superpose(self, imol1, imol2, move_flag):
@@ -548,6 +552,10 @@ def test_keyword_completion_lists_options_and_shared_prefix():
     assert replacement == "show "
     # "view" must NOT leak here from the "perspective view" example.
     assert "view" not in options
+
+
+def test_completion_pulls_in_forced_words():
+    assert complete("grow the sel") == ("grow the selection by ", [])
 
 
 def test_keyword_completion_extends_shared_prefix():
@@ -1474,6 +1482,9 @@ class _FakeTutorial(_FakeCoot):
     def imol_refinement_map(self):
         return 1 if self.loaded else -1
 
+    def set_imol_refinement_map(self, imol):
+        self.refinement_map = imol
+
     def set_auto_updating_sfcalc_genmap(self, imol_model, imol_data, imol_diff):
         self.updating = (imol_model, imol_data, imol_diff)
 
@@ -1588,6 +1599,7 @@ class _FakeFitting(_FakeCootFull):
     def backrub_rotamer(self, imol, chain_id, resno, ins_code, alt_conf):
         self.calls.append("backrub")
         self.stage = "backrub"
+        return 1
 
     def set_atom_attributes_py(self, settings):
         self.calls.append("restore")

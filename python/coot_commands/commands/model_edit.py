@@ -47,6 +47,11 @@ def _per_residue(sel: Optional[str], confirm: Optional[str], verb: str, done: st
     return res_mod.check_size(by_model, verb, command, confirm) or res_mod.each(by_model, act, done)
 
 
+_ONE_LETTER = {"A": "ALA", "R": "ARG", "N": "ASN", "D": "ASP", "C": "CYS", "Q": "GLN", "E": "GLU",
+               "G": "GLY", "H": "HIS", "I": "ILE", "L": "LEU", "K": "LYS", "M": "MET", "F": "PHE",
+               "P": "PRO", "S": "SER", "T": "THR", "W": "TRP", "Y": "TYR", "V": "VAL"}
+
+
 def _refinement_map() -> int:
     imol_map = coot.imol_refinement_map()
     if imol_map < 0:
@@ -65,11 +70,12 @@ def _refinement_map() -> int:
                "does." + _NOTE)
 def replace_residue(restype: str, sel: Optional[str] = None, confirm: Optional[str] = None) -> str:
     """Mutate residues to another type and auto-fit them."""
-    target = restype.upper()
+    target = _ONE_LETTER.get(restype.upper(), restype.upper()) if len(restype) == 1 else restype.upper()
 
     def act(imol, chain, resno, ins):
-        coot.mutate(imol, chain, resno, ins, target)
         where = f"{res_mod.name((chain, resno, ins))} of model {imol}"
+        if coot.mutate(imol, chain, resno, ins, target) != 1:
+            raise CommandError(f"couldn't mutate {where} to {target}")
         imol_map = coot.imol_refinement_map()
         if imol_map < 0:
             return f"Mutated {where} to {target}"
@@ -92,8 +98,12 @@ def replace_residue(restype: str, sel: Optional[str] = None, confirm: Optional[s
 def add_altconf(sel: Optional[str] = None, confirm: Optional[str] = None) -> str:
     """Add alternate conformations to residues."""
     def act(imol, chain, resno, ins):
+        where = f"{res_mod.name((chain, resno, ins))} of model {imol}"
+        n_before = len(coot.residue_info_py(imol, chain, resno, ins) or [])
         coot.add_alt_conf_py(imol, chain, resno, ins, "", 0)
-        return f"Added an alternate conformer to {res_mod.name((chain, resno, ins))} of model {imol}"
+        if len(coot.residue_info_py(imol, chain, resno, ins) or []) <= n_before:
+            raise CommandError(f"couldn't add an alternate conformer to {where}")
+        return f"Added an alternate conformer to {where}"
     return _per_residue(sel, confirm, "add altconf to", "Added alternate conformers to", act)
 
 
@@ -119,8 +129,10 @@ def autofit_rotamer(sel: Optional[str] = None, confirm: Optional[str] = None) ->
 def backrub_residue(sel: Optional[str] = None, confirm: Optional[str] = None) -> str:
     """Apply a backrub rotamer fit to residues."""
     def act(imol, chain, resno, ins):
-        coot.backrub_rotamer(imol, chain, resno, ins, "")
-        return f"Backrub-fitted {res_mod.name((chain, resno, ins))} of model {imol}"
+        where = f"{res_mod.name((chain, resno, ins))} of model {imol}"
+        if not coot.backrub_rotamer(imol, chain, resno, ins, ""):
+            raise CommandError(f"couldn't backrub {where} (backrub needs a refinement map)")
+        return f"Backrub-fitted {where}"
     return _per_residue(sel, confirm, "backrub", "Backrub-fitted", act)
 
 
@@ -133,8 +145,10 @@ def backrub_residue(sel: Optional[str] = None, confirm: Optional[str] = None) ->
 def add_oxt(sel: Optional[str] = None, confirm: Optional[str] = None) -> str:
     """Add terminal OXT atoms to residues."""
     def act(imol, chain, resno, ins):
-        coot.add_OXT_to_residue(imol, chain, resno, ins)
-        return f"Added OXT to {res_mod.name((chain, resno, ins))} of model {imol}"
+        where = f"{res_mod.name((chain, resno, ins))} of model {imol}"
+        if coot.add_OXT_to_residue(imol, chain, resno, ins) != 1:
+            raise CommandError(f"couldn't add OXT to {where}")
+        return f"Added OXT to {where}"
     return _per_residue(sel, confirm, "add OXT to", "Added OXT to", act)
 
 
@@ -171,8 +185,12 @@ def add_terminal_residue(sel: Optional[str] = None, restype: Optional[str] = Non
 def pepflip_residue(sel: Optional[str] = None, confirm: Optional[str] = None) -> str:
     """Flip the peptides following residues."""
     def act(imol, chain, resno, ins):
+        where = f"{res_mod.name((chain, resno, ins))} of model {imol}"
+        before = coot.residue_info_py(imol, chain, resno, ins)
         coot.pepflip(imol, chain, resno, ins, "")
-        return f"Flipped the peptide at {res_mod.name((chain, resno, ins))} of model {imol}"
+        if coot.residue_info_py(imol, chain, resno, ins) == before:
+            raise CommandError(f"couldn't flip the peptide at {where}")
+        return f"Flipped the peptide at {where}"
     return _per_residue(sel, confirm, "pepflip", "Flipped the peptides at", act)
 
 
@@ -205,5 +223,5 @@ def add_monomer(code: str) -> str:
     if not coot.is_valid_model_molecule(imol):
         imol = coot.get_monomer_molecule_by_network_and_dict_gen(comp_id)
     if not coot.is_valid_model_molecule(imol):
-        return f"Could not find monomer {comp_id} in the dictionary or the PDBe"
+        raise CommandError(f"could not find monomer {comp_id} in the dictionary or the PDBe")
     return f"Added {comp_id} as model {imol} at the centre"
