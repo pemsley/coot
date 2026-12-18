@@ -1118,6 +1118,43 @@ molecules_container_t::fourier_shell_correlation(int imol_map_1, int imol_map_2)
 }
 
 
+//! Fourier Shell Correlation (FSC) between maps, inside a mask, corrected by phase randomization
+//! @return a vector or pairs of graph points (resolution, correlation)
+std::vector<std::pair<double, double> >
+molecules_container_t::fourier_shell_correlation_masked(int imol_map_1, int imol_map_2, int imol_map_mask) const {
+
+   std::vector<std::pair<double, double> > v;
+
+   if (is_valid_map_molecule(imol_map_1)) {
+      if (is_valid_map_molecule(imol_map_2)) {
+         if (is_valid_map_molecule(imol_map_mask)) {
+            const clipper::Xmap<float> &xmap_1    = molecules[imol_map_1].xmap;
+            const clipper::Xmap<float> &xmap_2    = molecules[imol_map_2].xmap;
+            const clipper::Xmap<float> &xmap_mask = molecules[imol_map_mask].xmap;
+            auto fsc = coot::util::fsc_masked_with_phase_randomization(xmap_1, xmap_2, xmap_mask);
+            if (! fsc.empty()) {
+               v.resize(fsc.size());
+               for (unsigned int i=0; i<fsc.size(); i++) {
+                  v[i].first  = fsc[i].first.invresolsq_limit();
+                  v[i].second = fsc[i].second;
+               }
+            }
+         } else {
+            logger.log(log_t::WARNING, logging::function_name_t(__FUNCTION__),
+                       "not a valid map (mask)", imol_map_mask);
+         }
+      } else {
+         logger.log(log_t::WARNING, logging::function_name_t(__FUNCTION__),
+                    "not a valid map", imol_map_2);
+      }
+   } else {
+      logger.log(log_t::WARNING, logging::function_name_t(__FUNCTION__),
+                 "not a valid map", imol_map_1);
+   }
+   return v;
+}
+
+
 //! not const because it can dynamically add dictionaries
 coot::atom_overlaps_dots_container_t
 molecules_container_t::get_overlap_dots(int imol) {

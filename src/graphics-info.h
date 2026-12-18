@@ -546,7 +546,8 @@ class graphics_info_t {
      geometric_distortions_from_mol(int imol, const atom_selection_container_t &asc, bool with_nbcs);
    void print_geometry_distortion(const std::vector<coot::geometry_distortion_info_container_t> &v) const;
 
-   void check_if_in_range_defines();
+   // control_key_is_held: stay in distance-define mode after the second atom pick
+   void check_if_in_range_defines(bool control_key_is_held = false);
    void check_if_in_rotamer_define_gtk4(const pick_info &naii);
 
    static std::vector<std::string> model_fit_refine_toggle_button_name_list();
