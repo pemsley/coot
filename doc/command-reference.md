@@ -32,7 +32,7 @@ follows for free.
 
 ## Contents
 
-- [Look](#look) - 33 commands
+- [Look](#look) - 35 commands
 - [Rendering](#rendering) - 20 commands
 - [Go to](#go-to) - 9 commands
 - [Select](#select) - 12 commands
@@ -41,7 +41,7 @@ follows for free.
 - [Check](#check) - 15 commands
 - [Maps](#maps) - 5 commands
 - [Files & models](#files--models) - 19 commands
-- [Settings](#settings) - 18 commands
+- [Settings](#settings) - 20 commands
 - [Help](#help) - 4 commands
 
 ## Look
@@ -115,6 +115,12 @@ Examples:
 - `hide unit cell 0`
 
 Hides the unit cell box for the model. With no model number, acts on the active model.
+
+### `hide contact dots`
+
+Hide the contact dots.
+
+Hides the contact dots, as the Atom Overlaps toolbar toggle does.
 
 ### `hide residue environment`
 
@@ -266,6 +272,17 @@ Examples:
 - `show unit cell 0`
 
 Shows the crystallographic unit cell box for the model. With no model number, acts on the active model.
+
+### `show contact dots`
+
+Show all-atom contact dots for a model.
+
+Examples:
+
+- `show contact dots`
+- `show contact dots for model 0`
+
+Draws all-atom contact dots (clashes and close contacts) for the whole model, as Validate > Atom Overlaps does. With no model number, acts on the active model.
 
 ### `show environment`
 
@@ -431,7 +448,7 @@ Examples:
 - `set background white`
 - `set background colour to 0.1 0.1 0.15`
 
-Background colour, by name (e.g. black, white, sky blue) or as three 0-1 RGB values. Black or near-black makes bright models pop; white suits print figures.
+Background colour, by name (e.g. black, white, sky) or as three 0-1 RGB values. Black or near-black makes bright models pop; white suits print figures.
 
 ### `set bond smoothness to 3`
 
@@ -861,7 +878,7 @@ Flips the peptide bond following every residue of the selection by 180. Takes an
 
 ### `replace A72 with ALA`
 
-Mutate residues to another type.
+Mutate residues to another type and auto-fit them.
 
 Examples:
 
@@ -869,7 +886,7 @@ Examples:
 - `replace residues 40 to 45 in chain A with GLY`
 - `replace with ALA`
 
-Mutates every residue of the selection to the given (1- or 3-letter) type. Takes any selection (A45, A40 to A50, chain A, rotamer outliers near the ligand); with none, the active residue (the one at the centre of the screen). More than 50 residues at once asks you to add 'confirm' to the end of the command first.
+Mutates every residue of the selection to the given (1- or 3-letter) type and, when a refinement map is set, auto-fits the new side chain, as the Mutate menu does. Takes any selection (A45, A40 to A50, chain A, rotamer outliers near the ligand); with none, the active residue (the one at the centre of the screen). More than 50 residues at once asks you to add 'confirm' to the end of the command first.
 
 ### `undo`
 
@@ -916,7 +933,7 @@ Examples:
 - `refine sphere around A89`
 - `refine sphere around pocket`
 
-Real-space refines a residue together with everything close to it in space (Coot's sphere refine). Around several residues, refines every residue within 5 A of them. Takes any selection (A45, A40 to A50, chain A, rotamer outliers near the ligand); with none, the active residue (the one at the centre of the screen). More than 50 residues at once asks you to add 'confirm' to the end of the command first.
+Real-space refines a residue together with everything close to it in space (Coot's sphere refine). Around several residues, refines every residue within 4.3 A of them. Takes any selection (A45, A40 to A50, chain A, rotamer outliers near the ligand); with none, the active residue (the one at the centre of the screen). More than 50 residues at once asks you to add 'confirm' to the end of the command first.
 
 ### `regularise A45`
 
@@ -979,7 +996,7 @@ Examples:
 - `check clashes in chain A`
 - `check clashes near the ligand`
 
-Lists atom overlaps (steric clashes) larger than 1 Å³, not counting H-bonds - the same rule as the 'clashes' selection - naming both atoms of each pair. Takes any selection (chain A, model 1, residues near the ligand); with none, the whole active model.
+Lists atom overlaps (steric clashes) of 1.2 Å³ or more, not counting H-bonds - the same rule as the 'clashes' selection - naming both atoms of each pair. Takes any selection (chain A, model 1, residues near the ligand); with none, the whole active model.
 
 ### `check missing atoms`
 
@@ -1027,7 +1044,7 @@ Examples:
 - `check ramachandran in chain A`
 - `check ramachandran near the ligand`
 
-Lists residues in improbable regions of the Ramachandran plot (below 2% likely). Takes any selection (chain A, model 1, residues near the ligand); with none, the whole active model.
+Lists residues in improbable regions of the Ramachandran plot (below 0.3% likely). Takes any selection (chain A, model 1, residues near the ligand); with none, the whole active model.
 
 ### `check rotamers`
 
@@ -1039,7 +1056,7 @@ Examples:
 - `check rotamers in chain A`
 - `check rotamers near the ligand`
 
-Lists side chains whose rotamer is below the outlier band for their residue type (20% for Val Thr Ser Cys Pro, 10% for Phe Tyr Asp Asn His Trp, 2.5% for Lys Arg, 5% for the rest) - the same rule as the 'rotamer outliers' selection. Takes any selection (chain A, model 1, residues near the ligand); with none, the whole active model.
+Lists side chains whose rotamer is below 1% likely - the same rule as Validate > Validation Outliers and the 'rotamer outliers' selection. Takes any selection (chain A, model 1, residues near the ligand); with none, the whole active model.
 
 ### `check waters`
 
@@ -1051,7 +1068,7 @@ Examples:
 - `check waters in chain A`
 - `check waters near the ligand`
 
-Lists waters with 5 or more contacts within 3.2 Å, which may be misassigned ions. Takes any selection (chain A, model 1, residues near the ligand); with none, the whole active model.
+Lists waters with 5 or more contacts within 2.7 Å, which may be misassigned ions. Takes any selection (chain A, model 1, residues near the ligand); with none, the whole active model.
 
 ### `find blobs`
 
@@ -1076,7 +1093,7 @@ Examples:
 - `find difference map peaks`
 - `find difference map peaks above 3 sigma`
 
-Lists peaks in the Fo-Fc difference map, strongest first, each with the residue it sits next to. Positive peaks are density the model is missing (atoms, waters, ligands); negative peaks are model where there is no density. Uses the first difference map at 4 sigma unless told otherwise. With no model number, acts on the active model.
+Lists peaks in the Fo-Fc difference map, strongest first, each with the residue it sits next to. Positive peaks are density the model is missing (atoms, waters, ligands); negative peaks are model where there is no density. Uses the first difference map at 5.6 sigma unless told otherwise. With no model number, acts on the active model.
 
 ### `open gln and asn outliers`
 
@@ -1294,7 +1311,7 @@ Examples:
 - `merge model 2 into model 0`
 - `merge models 2 and 3 into model 0`
 
-Copies the listed models into the base model (the one after 'into'), which keeps its number; the merged models stay loaded as they were.
+Copies the listed models into the base model (the one after 'into'), which keeps its number; the merged models are hidden and made inactive, as File > Merge Molecules does.
 
 ### `save pocket as pocket.pdb`
 
@@ -1355,6 +1372,10 @@ Report the current map display radius.
 ### `get the map sampling rate`
 
 Report the current map sampling rate.
+
+### `get the selection style`
+
+Report how the current selection is highlighted.
 
 ### `set bond thickness to 4`
 
@@ -1444,6 +1465,17 @@ Examples:
 - `set map sampling 2`
 
 Finer sampling (higher rate) makes smoother maps at the cost of memory; typical values are 1.5-2.5. The rate is only read when a map is created from structure factors, so this has no effect on maps already loaded - to smooth one of those, use 'make a smoother copy of map N'.
+
+### `set the selection style to outline`
+
+Choose halos or an outline for the current selection.
+
+Examples:
+
+- `set the selection style to outline`
+- `set selection style halos`
+
+How the current selection is highlighted: translucent halos around its atoms (the default), or a green outline like the one around the active residue.
 
 ### `set updating maps on`
 
