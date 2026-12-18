@@ -27,7 +27,7 @@
 #include "graphics-info.h"
 
 void
-graphics_info_t::check_if_in_range_defines() {
+graphics_info_t::check_if_in_range_defines(bool control_key_is_held) {
 
    bool iaof = false; // use intermediates atom for picking?
    pick_info naii = atom_pick_gtk3(iaof);
@@ -41,6 +41,20 @@ graphics_info_t::check_if_in_range_defines() {
    // ------------------------- distance ---------------------------
 
    if (in_distance_define) {
+
+      // If the Ctrl key is held when the second atom is picked, stay in
+      // distance-define mode (as if the "Distance" button had been pressed again)
+      // so that the user can measure several distances in a row.
+      auto finish_distance_define = [this, control_key_is_held] () {
+         if (control_key_is_held) {
+            in_distance_define = 1; // ready for the first atom of the next distance
+         } else {
+            unset_geometry_dialog_distance_togglebutton();
+            in_distance_define = 0;  // clear flag
+            pick_pending_flag = 0;
+            normal_cursor();
+         }
+      };
 
       pick_info nearest_atom_index_info;
       nearest_atom_index_info = atom_pick_gtk3(false);
@@ -75,10 +89,7 @@ graphics_info_t::check_if_in_range_defines() {
 
             add_measure_distance(distance_pos_1, pos2); // calls graphics_draw()
 
-            unset_geometry_dialog_distance_togglebutton();
-            in_distance_define = 0;  // clear flag
-            pick_pending_flag = 0;
-            normal_cursor();
+            finish_distance_define();
          }
       } else {
 	 coot::Symm_Atom_Pick_Info_t sapi = symmetry_atom_pick();
@@ -99,10 +110,7 @@ graphics_info_t::check_if_in_range_defines() {
 	       coot::Cartesian pos2 = sapi.hybrid_atom.pos;
 	       geometry_atom_index_2_mol_no = sapi.imol;
 	       add_measure_distance(distance_pos_1, pos2);
-	       unset_geometry_dialog_distance_togglebutton();
-	       in_distance_define = 0;
-	       pick_pending_flag = 0;
-	       normal_cursor();
+	       finish_distance_define();
 	    }
 	 }
       }

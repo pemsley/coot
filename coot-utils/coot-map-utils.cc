@@ -20,6 +20,7 @@
  */
 
 
+#include <random>
 #include <algorithm> // for sorting.
 #include <cmath>
 #include <queue>
@@ -4472,6 +4473,55 @@ coot::util::power_scale(const clipper::Xmap<float> &xmap_1, const clipper::Xmap<
 
 
 
+// the top of the resolution range of these structure factors (in inverse Angstroms).
+// The FSC shells evenly divide the range from 0 to this.
+static double fsc_max_inv_resol(const clipper::HKL_data< clipper::datatypes::F_phi<float> > &fphis) {
+
+   double max_reso = 0.0;
+   clipper::HKL_info::HKL_reference_index hri;
+   for (hri = fphis.first(); !hri.last(); hri.next()) {
+      float f = fphis[hri].f();
+      if (! clipper::Util::is_nan(f)) {
+         float irs = hri.invresolsq();
+         float ir = sqrt(irs);
+         if (ir > max_reso)
+            max_reso = ir;
+      }
+   }
+   return max_reso;
+}
+
+// which FSC shell is this reflection in?
+static unsigned int fsc_shell_index(const clipper::HKL_info::HKL_reference_index &hri,
+                                    unsigned int n_bins, double max_reso) {
+
+   float irs = hri.invresolsq();
+   float ir = sqrtf(irs);
+   unsigned int bin_no = static_cast<unsigned int> (static_cast<double>(n_bins) * ir/max_reso);
+   if (bin_no >= n_bins) bin_no = n_bins - 1; // catch the reflection at the edge
+   return bin_no;
+}
+
+// the shell sums for the FSC of two sets of structure factors (which use the same
+// list of reflections)
+static coot::fsc_shells_t
+fsc_make_shells(const clipper::HKL_data< clipper::datatypes::F_phi<float> > &fphis_1,
+                const clipper::HKL_data< clipper::datatypes::F_phi<float> > &fphis_2,
+                unsigned int n_bins, double max_reso) {
+
+   coot::fsc_shells_t shells(n_bins);
+   clipper::HKL_info::HKL_reference_index hri;
+   for (hri = fphis_1.first(); !hri.last(); hri.next()) {
+      const clipper::datatypes::F_phi<float> &fphi_1 = fphis_1[hri];
+      const clipper::datatypes::F_phi<float> &fphi_2 = fphis_2[hri];
+      if (! fphi_1.missing() && ! fphi_2.missing()) {
+         unsigned int bin_no = fsc_shell_index(hri, n_bins, max_reso);
+         shells.add(bin_no, std::complex<float>(fphi_1), std::complex<float>(fphi_2));
+      }
+   }
+   return shells;
+}
+
 std::vector<std::pair<clipper::Resolution, double> >
 coot::util::fsc(const clipper::Xmap<float> &xmap_1, const clipper::Xmap<float> &xmap_2) {
 
@@ -4497,33 +4547,8 @@ coot::util::fsc(const clipper::Xmap<float> &xmap_1, const clipper::Xmap<float> &
    xmap_2.fft_to(fphis_2);
    if (debug)
       std::cout << "# done map-2" << std::endl;
-   clipper::HKL_info::HKL_reference_index hri;
-   double max_reso = 0.0;
-   for (hri = fphis_1.first(); !hri.last(); hri.next()) {
-      float f = fphis_1[hri].f();
-      if (! clipper::Util::is_nan(f)) {
-         float irs = hri.invresolsq();
-         float ir = sqrt(irs);
-         if (ir > max_reso)
-            max_reso = ir;
-      }
-   }
-   coot::fsc_shells_t shells(n_bins);
-   for (hri = fphis_1.first(); !hri.last(); hri.next()) {
-      const clipper::datatypes::F_phi<float> &fphi_1 = fphis_1[hri];
-      const clipper::datatypes::F_phi<float> &fphi_2 = fphis_2[hri];
-      if (! fphi_1.missing() && ! fphi_2.missing()) {
-         float irs = hri.invresolsq();
-         float ir = sqrtf(irs);
-         unsigned int bin_no = static_cast<unsigned int> (static_cast<double>(n_bins) * ir/max_reso);
-         if (bin_no >= n_bins) bin_no = n_bins - 1; // catch the reflection at the edge
-         if (false)
-            std::cout << hri.hkl().format() << " "
-                      << fphi_1.f() << " " << fphi_1.phi() << " "
-                      << fphi_2.f() << " " << fphi_2.phi() << std::endl;
-         shells.add(bin_no, std::complex<float>(fphi_1), std::complex<float>(fphi_2));
-      }
-   }
+   double max_reso = fsc_max_inv_resol(fphis_1);
+   coot::fsc_shells_t shells = fsc_make_shells(fphis_1, fphis_2, n_bins, max_reso);
 
    for (unsigned int i=0; i<n_bins; i++) {
       double fsc = shells.fsc(i);
@@ -4572,6 +4597,159 @@ coot::util::fsc(const clipper::Xmap<float> &xmap_1, const clipper::Xmap<float> &
    } else {
       logger.log(log_t::WARNING, logging::function_name_t(__FUNCTION__),
                  "the maps and the mask are not on the same grid");
+   }
+   return v;
+}
+
+// Masked FSC, corrected for the effect of the mask by phase randomization
+// (Chen et al. (2013) Ultramicroscopy 135, 24-35).
+//
+std::vector<std::pair<clipper::Resolution, double> >
+coot::util::fsc_masked_with_phase_randomization(const clipper::Xmap<float> &xmap_1,
+                                                const clipper::Xmap<float> &xmap_2,
+                                                const clipper::Xmap<float> &xmap_mask,
+                                                float fsc_for_phase_randomization) {
+
+   typedef clipper::HKL_data< clipper::datatypes::F_phi<float> > fphis_t;
+
+   std::vector<std::pair<clipper::Resolution, double> > v;
+
+   if (! same_grid(xmap_1, xmap_2)) {
+      logger.log(log_t::WARNING, logging::function_name_t(__FUNCTION__),
+                 "the maps are not on the same grid");
+      return v;
+   }
+
+   // the mask on the grid of the maps
+   bool mask_is_on_the_grid_of_the_maps = same_grid(xmap_1, xmap_mask);
+   clipper::Xmap<float> xmap_mask_local;
+   if (! mask_is_on_the_grid_of_the_maps) {
+      xmap_mask_local.init(xmap_1.spacegroup(), xmap_1.cell(), xmap_1.grid_sampling());
+      clipper::Xmap_base::Map_reference_index ix;
+      for (ix = xmap_mask_local.first(); !ix.last(); ix.next())
+         xmap_mask_local[ix] = xmap_mask.interp<clipper::Interp_linear>(ix.coord_orth().coord_frac(xmap_mask.cell()));
+   }
+   const clipper::Xmap<float> &mask = mask_is_on_the_grid_of_the_maps ? xmap_mask : xmap_mask_local;
+
+   // the structure factors of a map multiplied by the mask
+   auto masked_fphis = [&mask] (const clipper::Xmap<float> &xmap, fphis_t &fphis) { // fill fphis
+                          clipper::Xmap<float> xmap_masked = xmap;
+                          clipper::Xmap_base::Map_reference_index ix;
+                          for (ix = xmap_masked.first(); !ix.last(); ix.next())
+                             xmap_masked[ix] *= mask[ix];
+                          xmap_masked.fft_to(fphis);
+                       };
+
+   // as in fsc():
+   unsigned int n_bins = 100;
+   float mg = coot::util::max_gridding(xmap_1); // A/grid
+   clipper::Resolution reso(2.0 * mg); // Angstroms
+   clipper::HKL_info hkl_info(xmap_1.spacegroup(), xmap_1.cell(), reso, true);
+
+   // 1: the unmasked FSC tells us where to start the phase randomization. The
+   // structure factors of the unmasked maps are kept - their phases get randomized.
+   fphis_t fphis_1(hkl_info);
+   fphis_t fphis_2(hkl_info);
+   xmap_1.fft_to(fphis_1);
+   xmap_2.fft_to(fphis_2);
+   double max_reso = fsc_max_inv_resol(fphis_1);
+   coot::fsc_shells_t shells_unmasked = fsc_make_shells(fphis_1, fphis_2, n_bins, max_reso);
+
+   // the first shell (that has reflections in it) for which the unmasked FSC is
+   // less than fsc_for_phase_randomization
+   bool found_randomization_shell = false;
+   unsigned int i_shell_randomize = 0;
+   for (unsigned int i=0; i<n_bins; i++) {
+      if (shells_unmasked.count(i) > 0) {
+         if (shells_unmasked.fsc(i) < fsc_for_phase_randomization) {
+            i_shell_randomize = i;
+            found_randomization_shell = true;
+            break;
+         }
+      }
+   }
+
+   // 2: the FSC of the masked maps
+   std::vector<double> fsc_masked(n_bins, 0.0);
+   {
+      fphis_t fphis_masked_1(hkl_info);
+      fphis_t fphis_masked_2(hkl_info);
+      masked_fphis(xmap_1, fphis_masked_1);
+      masked_fphis(xmap_2, fphis_masked_2);
+      coot::fsc_shells_t shells = fsc_make_shells(fphis_masked_1, fphis_masked_2, n_bins, max_reso);
+      for (unsigned int i=0; i<n_bins; i++)
+         fsc_masked[i] = shells.fsc(i);
+   }
+
+   std::vector<double> fsc_corrected = fsc_masked;
+
+   if (found_randomization_shell) {
+
+      // 3: randomize the phases of the reflections in (and beyond) the randomization shell,
+      // each map independently. The centric reflections (there are none in P1) cannot have
+      // any phase, so they get a random change of sign.
+      //
+      // The seed is fixed so that the same maps always give the same curve.
+      std::mt19937 random_engine(20261215);
+      std::uniform_real_distribution<float> phase_distribution(0.0f, static_cast<float>(clipper::Util::twopi()));
+      std::bernoulli_distribution change_sign_distribution(0.5);
+      auto randomize_phases = [&random_engine, &phase_distribution, &change_sign_distribution,
+                               n_bins, max_reso, i_shell_randomize] (fphis_t &fphis) {
+                                 clipper::HKL_info::HKL_reference_index hri;
+                                 for (hri = fphis.first(); !hri.last(); hri.next()) {
+                                    if (fphis[hri].missing()) continue;
+                                    if (fsc_shell_index(hri, n_bins, max_reso) < i_shell_randomize) continue;
+                                    if (hri.hkl_class().centric()) {
+                                       if (change_sign_distribution(random_engine))
+                                          fphis[hri].phi() += clipper::Util::pi();
+                                    } else {
+                                       fphis[hri].phi() = phase_distribution(random_engine);
+                                    }
+                                 }
+                              };
+      randomize_phases(fphis_1);
+      randomize_phases(fphis_2);
+
+      // 4: the FSC of the masked phase-randomized maps
+      std::vector<double> fsc_randomized_masked(n_bins, 0.0);
+      {
+         fphis_t fphis_masked_1(hkl_info);
+         fphis_t fphis_masked_2(hkl_info);
+         {
+            clipper::Xmap<float> xmap_randomized(xmap_1.spacegroup(), xmap_1.cell(), xmap_1.grid_sampling());
+            xmap_randomized.fft_from(fphis_1);
+            masked_fphis(xmap_randomized, fphis_masked_1);
+            xmap_randomized.fft_from(fphis_2);
+            masked_fphis(xmap_randomized, fphis_masked_2);
+         }
+         coot::fsc_shells_t shells = fsc_make_shells(fphis_masked_1, fphis_masked_2, n_bins, max_reso);
+         for (unsigned int i=0; i<n_bins; i++)
+            fsc_randomized_masked[i] = shells.fsc(i);
+      }
+
+      // 5: the correction. What is left of the FSC of the phase-randomized maps is the
+      // contribution of the mask:
+      //
+      // FSC_corrected = (FSC_masked - FSC_randomized_masked) / (1 - FSC_randomized_masked)
+      //
+      // This is not applied to the first 2 shells of the randomization (there are small
+      // artefacts at the randomization edge - this is what RELION does too).
+      for (unsigned int i=i_shell_randomize+2; i<n_bins; i++) {
+         double d = 1.0 - fsc_randomized_masked[i];
+         if (d > 1.0e-6)
+            fsc_corrected[i] = (fsc_masked[i] - fsc_randomized_masked[i]) / d;
+         else
+            fsc_corrected[i] = 0.0; // the mask is all that there is in this shell
+      }
+
+   } else {
+      logger.log(log_t::WARNING, logging::function_name_t(__FUNCTION__),
+                 "the unmasked FSC does not fall below the phase randomization threshold - the masked FSC has not been corrected");
+   }
+
+   for (unsigned int i=0; i<n_bins; i++) {
+      double ir = (static_cast<double>(i) + 0.5) * max_reso/static_cast<double>(n_bins);
+      v.push_back(std::pair<clipper::Resolution, double>(clipper::Resolution(1.0/ir), fsc_corrected[i]));
    }
    return v;
 }

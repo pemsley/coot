@@ -3839,6 +3839,24 @@ public:
    //! An empty list is returned on failure
    std::vector<std::pair<double, double> > fourier_shell_correlation(int imol_map_1, int imol_map_2) const;
 
+   //! Fourier Shell Correlation (FSC) between maps, inside a mask
+   //!
+   //! Both maps are multiplied by the mask. The effect of the mask on the correlation
+   //! is corrected by phase randomization (Chen et al. (2013) Ultramicroscopy 135, 24-35):
+   //! the phases are randomized beyond the resolution at which the FSC of the unmasked
+   //! maps first falls below 0.8
+   //!
+   //! @param imol_map_1 is the first map molecule index
+   //! @param imol_map_2 is the second map molecule index. It must be on the same grid as the first map
+   //! @param imol_map_mask is the map molecule index of the mask, typically with values between
+   //! 0 and 1, and with a soft edge. If the mask is not on the grid of the maps, it is interpolated
+   //!
+   //! @return a vector/list or pairs of graph points (resolution, correlation). The resolution is in
+   //! inverse Angstroms squared.
+   //! An empty list is returned on failure
+   std::vector<std::pair<double, double> > fourier_shell_correlation_masked(int imol_map_1, int imol_map_2,
+                                                                            int imol_map_mask) const;
+
    //! Make a FSC-scaled map
    //!
    //! @param imol_ref is the reference map molecule index

@@ -97,7 +97,9 @@ graphics_info_t::on_glarea_drag_begin_primary(GtkGestureDrag *gesture, double x,
       handled = check_if_moving_atom_pull(was_a_double_click);
 
       if (! handled) {
-         check_if_in_range_defines();
+         GdkModifierType modifier = gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(gesture));
+         bool control_key_is_held = (modifier & GDK_CONTROL_MASK);
+         check_if_in_range_defines(control_key_is_held);
       }
    }
 
