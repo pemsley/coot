@@ -80,6 +80,31 @@ namespace coot {
                              unsigned int n_frames,
                              bool superpose_flag,
                              interpolation_stats_t *stats_p);
+
+   //! Interpolate with the second conformation fitted onto one rigid domain of the first.
+   //!
+   //! interpolate_conformations() with superpose_flag fits on everything, which for a
+   //! molecule with more than one rigid domain seats each domain halfway and credits them
+   //! all with a share of a motion that only some of them make. Fitting on one domain holds
+   //! that domain still and lets the others move, which is the motion itself.
+   //!
+   //! The domains are found by find_rigid_domains() in domain-motion.hh; they come back
+   //! largest first, so domain_index 0 holds the largest domain still.
+   //!
+   //! @param tolerance the CA deviation within which an atom conforms to a domain - set it
+   //!        above the coordinate error of the two models
+   //! @param domain_index which domain to hold still
+   //!
+   //! @return a new multi-model molecule, or null. The caller owns it. The statistics are
+   //!         those of the domain-fitted comparison, not of a global fit.
+   mmdb::Manager *
+   interpolate_conformations_on_domain(mmdb::Manager *mol_1,
+                                       mmdb::Manager *mol_2,
+                                       const std::vector<std::pair<residue_spec_t, residue_spec_t> > &residue_correspondence,
+                                       unsigned int n_frames,
+                                       double tolerance,
+                                       unsigned int domain_index,
+                                       interpolation_stats_t *stats_p);
 }
 
 #endif // CONFORMATION_INTERPOLATION_HH

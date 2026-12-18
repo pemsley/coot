@@ -2837,6 +2837,28 @@ public:
    //! @return the molecule index of the new multi-model molecule (or -1 on failure)
    int interpolate_conformations(int imol_1, int imol_2, unsigned int n_frames, bool superpose_flag);
 
+   //! Interpolate between two conformations, fitted on one rigid domain
+   //!
+   //! As `interpolate_conformations`, but the second conformation is fitted onto a single
+   //! rigid domain of the first rather than onto all of it. A global fit on a molecule with
+   //! more than one rigid domain seats each domain halfway and credits them all with a share
+   //! of a motion that only some of them make; fitting on one domain holds that domain still
+   //! and lets the others move.
+   //!
+   //! The domains are found by adaptive selection and come back largest first.
+   //!
+   //! @param imol_1 the molecule index of the first conformation
+   //! @param imol_2 the molecule index of the second conformation
+   //! @param n_frames the number of models to make, counting both endpoints (2 or more)
+   //! @param tolerance the CA deviation (Angstroms) within which an atom conforms to a
+   //!        domain - set it above the coordinate error of the two models, 1.5 is a
+   //!        reasonable start
+   //! @param domain_index which domain to hold still, 0 being the largest
+   //!
+   //! @return the molecule index of the new multi-model molecule (or -1 on failure)
+   int interpolate_conformations_on_domain(int imol_1, int imol_2, unsigned int n_frames,
+                                           double tolerance, unsigned int domain_index);
+
    //! Copy a fragment given the multi_cid selection string for refinement
    //!
    //! Use this in preference to `copy_fragment_using_cid` when copying

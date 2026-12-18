@@ -6,6 +6,7 @@
 #include <clipper/core/coords.h>
 
 #include "conformation-interpolation.hh"
+#include "domain-motion.hh"
 #include "coot-coord-utils.hh"
 
 // Atoms of a pair of corresponded residues are matched on name and alt conf.
@@ -246,6 +247,51 @@ coot::interpolate_conformations(mmdb::Manager *mol_1,
                     std::to_string(residue_correspondence.size()) + " residues over " +
                     std::to_string(n_frames) + " frames";
    if (stats_p) *stats_p = stats;
+
+   return mol_out;
+}
+
+
+mmdb::Manager *
+coot::interpolate_conformations_on_domain(mmdb::Manager *mol_1,
+                                          mmdb::Manager *mol_2,
+                                          const std::vector<std::pair<residue_spec_t, residue_spec_t> > &residue_correspondence,
+                                          unsigned int n_frames,
+                                          double tolerance,
+                                          unsigned int domain_index,
+                                          interpolation_stats_t *stats_p) {
+
+   if (! mol_1) return 0;
+   if (! mol_2) return 0;
+
+   ca_correspondence_t cac = make_ca_correspondence(mol_1, mol_2, residue_correspondence);
+   std::vector<rigid_domain_t> domains = find_rigid_domains(cac, tolerance, 15);
+
+   if (domain_index >= domains.size()) {
+      if (stats_p) {
+         stats_p->success = false;
+         stats_p->message = "no domain " + std::to_string(domain_index) + " - " +
+                            std::to_string(domains.size()) + " domains were found";
+      }
+      std::cout << "WARNING:: " << __FUNCTION__ << "(): no domain " << domain_index
+                << " - " << domains.size() << " domains were found" << std::endl;
+      return 0;
+   }
+
+   // Move a copy of the second conformation onto the chosen domain of the first, then
+   // interpolate without a further fit. The inputs are not touched.
+   mmdb::Manager *mol_2_fitted = util::copy_molecule(mol_2);
+   util::transform_mol(mol_2_fitted, domains[domain_index].rtop);
+
+   mmdb::Manager *mol_out = interpolate_conformations(mol_1, mol_2_fitted, residue_correspondence,
+                                                      n_frames, false, stats_p);
+   delete mol_2_fitted;
+
+   if (mol_out)
+      if (stats_p)
+         stats_p->message += " (fitted on domain " + std::to_string(domain_index) + " of " +
+                             std::to_string(domains.size()) + ", " +
+                             std::to_string(domains[domain_index].size()) + " residues)";
 
    return mol_out;
 }
