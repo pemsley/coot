@@ -171,16 +171,9 @@ everything else (`refine Ramachandran outliers near the ligand`).
 - A name can't be a keyword, an element or amino-acid name, or look like a
   residue (`A45`, `s1`).
 
-## The mouse
+## Clearing the selection
 
-| Action | Effect |
-|---|---|
-| Ctrl-click | add or remove the residue under the pointer in the current selection |
-| Ctrl-Shift-drag | draw a box and add everything inside it |
-| Escape | clear the highlighted selection (named selections are kept) |
-
-`set selection mode atoms`, `residues` or `chains` changes what a click picks.
-`name this selection pocket` keeps what you picked.
+Escape clears the highlighted selection; named selections are kept.
 
 ## Tab completion
 

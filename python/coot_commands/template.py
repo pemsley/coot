@@ -20,7 +20,7 @@
     (zoom to|centre on|go to) {sel}
     remove {expression} (from|out of) [the] [selection] {name}
     grow {name} by {distance}[Å|angstroms]
-    set selection mode [to] {mode=atoms?|residues?|chains?}
+    set [the] selection style [to] {style=halos|outline}
 
 ``a|b`` are alternative words, ``(a b|c)`` alternatives of several words,
 ``[...]`` is optional, ``{name}`` is a slot whose pattern comes from its

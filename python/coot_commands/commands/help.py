@@ -55,7 +55,7 @@ Residues   every residue command takes a selection, or the active residue if non
            refine / regularise / refine sphere around / fix rotamer / autofit / backrub
            pepflip / replace X with ALA / add altconf to / add OXT to / score / refine b-factors of
            Over 50 residues asks first: add 'confirm' to the end to go ahead.
-Mouse      Ctrl-click toggles a residue, Ctrl-Shift-drag adds a box, Escape clears"""
+Keys       Escape clears the highlighted selection"""
 
 
 @command(template="help [with|on] selections",

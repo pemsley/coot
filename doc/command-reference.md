@@ -35,7 +35,7 @@ follows for free.
 - [Look](#look) - 35 commands
 - [Rendering](#rendering) - 20 commands
 - [Go to](#go-to) - 9 commands
-- [Select](#select) - 12 commands
+- [Select](#select) - 11 commands
 - [Build & edit](#build--edit) - 13 commands
 - [Refine](#refine) - 4 commands
 - [Check](#check) - 15 commands
@@ -711,7 +711,7 @@ List the named selections.
 
 Give the current selection a name.
 
-Keeps the current selection (for example one picked with Ctrl-click) under a name.
+Keeps the current selection (for example one made with 'select') under a name.
 
 ### `remove A50 from the selection`
 
@@ -735,17 +735,6 @@ Examples:
 - `select Ramachandran outliers in chain B`
 
 Replaces the current unnamed selection (sele) and highlights it. Use 'create selection called NAME with ...' to keep a selection under a name. Things: everything, chain A, chains A and B, residues 40 to 50, A40 to A50, A45, histidines, HIS residues, CA atoms, sulfur atoms, protein, nucleic acid, ligands, carbohydrates, waters, ions, metals, hydrogens, main chain, side chains, helices, strands, loops, N-terminus, C-terminus, alternate conformations, this residue, residues on screen, Ramachandran outliers, rotamer outliers, clashes, poorly fitting residues, missing atoms, B-factor above 60, occupancy below 1, model 1. Joining: 'and' between things of the same kind lists them (A45 and A50 is both residues), otherwise it narrows (chain A and side chains); 'or' and commas add; 'except' removes; brackets group. Nearby: 'residues near X' (within 5 Å, X excluded), 'residues within 4 Å of X', 'chains containing HEM', 'side chains of residues 40 to 50'. Starting with 'residues' or 'chains' gives whole residues or chains. A selection is a name made with 'create selection', or a description such as 'residues near the ligand', 'chain A side chains', 'A45 and A50', 'waters within 3.5 Å of A45', 'Ramachandran outliers in chain B' or a CID like '//A/40-50/CA' or '/0/A/45' (the CID model field is the Coot model number).
-
-### `set selection mode residues`
-
-Choose whether a Ctrl-click selects atoms, residues or chains.
-
-Examples:
-
-- `set selection mode residues`
-- `set selection mode atoms`
-
-What a Ctrl-click in the graphics adds to or removes from the current selection.
 
 
 ## Build & edit

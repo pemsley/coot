@@ -46,8 +46,6 @@ SELECTION_NOTE = ("A selection is a name made with 'create selection', or a desc
                   "'waters within 3.5 Å of A45', 'Ramachandran outliers in chain B' or a CID like "
                   "'//A/40-50/CA' or '/0/A/45' (the CID model field is the Coot model number).")
 
-_PICK_MODES = {"atom": 0, "residue": 1, "chain": 2}
-
 _PALETTE: List[Tuple[float, float, float]] = []
 
 
@@ -149,7 +147,7 @@ def _changed(n: int, target: str) -> str:
          examples=["name this selection pocket"],
          category=CATEGORY,
          arg_types={"name": ArgType.NAME},
-         notes="Keeps the current selection (for example one picked with Ctrl-click) under a name.")
+         notes="Keeps the current selection (for example one made with 'select') under a name.")
 def name_selection(name: str) -> str:
     """Give the current selection a name."""
     c = _require_coot()
@@ -251,19 +249,6 @@ def list_selections() -> str:
         marker = "*" if name == current else " "
         lines.append(f"{marker} {name}: {_summary(name)} - {expression}")
     return "\n".join(lines)
-
-
-@command(template="set selection mode [to] {mode=atoms?|residues?|chains?}",
-         synonyms={"selection": ["pick", "click"]},
-         examples=["set selection mode residues", "set selection mode atoms"],
-         category=CATEGORY,
-         arg_types={"mode": ("atoms", "residues", "chains")},
-         notes="What a Ctrl-click in the graphics adds to or removes from the current selection.")
-def set_selection_mode(mode: str) -> str:
-    """Choose whether a Ctrl-click selects atoms, residues or chains."""
-    key = mode.rstrip("s")
-    _require_coot().set_selection_pick_mode(_PICK_MODES[key])
-    return f"Ctrl-click now selects {key}s"
 
 
 _AMINO_ACIDS = frozenset("ALA ARG ASN ASP CYS GLN GLU GLY HIS ILE LEU LYS MET MSE PHE PRO SER THR TRP "

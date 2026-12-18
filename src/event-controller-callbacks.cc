@@ -86,14 +86,6 @@ graphics_info_t::on_glarea_drag_begin_primary(GtkGestureDrag *gesture, double x,
    // 2022 code
    set_mouse_previous_position(x,y);
 
-   GdkModifierType begin_modifier = gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(gesture));
-   if ((begin_modifier & GDK_CONTROL_MASK) && (begin_modifier & GDK_SHIFT_MASK) && selection_click_allowed()) {
-      selection_box_active = true;
-      selection_box_start = std::make_pair(x, y);
-      selection_box_end = selection_box_start;
-      return;
-   }
-
    // pick_info nearest_atom_index_info = atom_pick_gtk3(false);
 
    bool handled = false;
@@ -212,12 +204,6 @@ graphics_info_t::on_glarea_drag_update_primary(GtkGestureDrag *gesture,
    if (false)
       std::cout << "debug:: use_primary_mouse_for_view_rotation_flag "
                 << use_primary_mouse_for_view_rotation_flag << std::endl;
-
-   if (selection_box_active) {
-      selection_box_end = std::make_pair(drag_begin_x + drag_delta_x, drag_begin_y + drag_delta_y);
-      graphics_draw();
-      return;
-   }
 
    // Ctrl left-mouse means pan
    GdkModifierType modifier = gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(gesture));
@@ -363,13 +349,6 @@ graphics_info_t::on_glarea_drag_update_primary(GtkGestureDrag *gesture,
 
 void
 graphics_info_t::on_glarea_drag_end_primary(G_GNUC_UNUSED GtkGestureDrag *gesture, double x, double y, GtkWidget *gl_area) {
-
-   if (selection_box_active) {
-      selection_box_end = std::make_pair(drag_begin_x + x, drag_begin_y + y);
-      selection_box_active = false;
-      add_atoms_in_selection_box();
-      return;
-   }
 
    double xx = drag_begin_x + x;
    double yy = drag_begin_y + y;
@@ -753,12 +732,7 @@ graphics_info_t::on_glarea_click(GtkGestureClick *controller,
 
                   } else {
 
-                     if ((modifier & GDK_CONTROL_MASK) && !(modifier & GDK_SHIFT_MASK) && selection_click_allowed()) {
-
-                        selection_press_position = std::make_pair(x, y);
-                        handled = true;
-
-                     } else if (modifier & GDK_SHIFT_MASK) { // shift
+                     if (modifier & GDK_SHIFT_MASK) { // shift
 
                         // record the press position - labeling happens on release
                         // (to avoid triggering labels during zoom gestures on trackpads)
@@ -915,16 +889,6 @@ graphics_info_t::on_glarea_click_released(GtkGestureClick *controller,
                                           G_GNUC_UNUSED gpointer user_data) {
 
    GdkModifierType modifier = gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(controller));
-
-   if ((modifier & GDK_CONTROL_MASK) && !(modifier & GDK_SHIFT_MASK)) {
-      double sdx = x - selection_press_position.first;
-      double sdy = y - selection_press_position.second;
-      selection_press_position = std::make_pair(-100.0, -100.0);
-      if ((sdx*sdx + sdy*sdy) <= 25.0 && selection_click_allowed())
-         toggle_picked_atom_in_current_selection();
-      return;
-   }
-
    if (!(modifier & GDK_SHIFT_MASK))
       return;
 

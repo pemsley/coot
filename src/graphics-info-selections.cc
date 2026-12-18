@@ -422,7 +422,8 @@ graphics_info_t::draw_selection_outline(stereo_eye_t eye) {
 bool
 graphics_info_t::selection_click_allowed() {
 
-   return ! (in_range_define || in_residue_info_define || in_user_defined_define || delete_item_atom ||
+   return ! (pick_pending_flag || in_distance_define || in_angle_define || in_torsion_define ||
+             in_range_define || in_residue_info_define || in_user_defined_define || delete_item_atom ||
              delete_item_water || in_edit_chi_mode_flag || tomo_picker_flag);
 }
 
