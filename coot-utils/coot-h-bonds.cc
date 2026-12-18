@@ -170,7 +170,23 @@ coot::h_bonds::get(int selHnd_1, int selHnd_2, mmdb::Manager *mol, const coot::p
                // 
                std::vector<std::pair<mmdb::Atom *, float> > nm_1 = neighbour_map[at_1];
                std::vector<std::pair<mmdb::Atom *, float> > nm_2 = neighbour_map[at_2];
-               
+
+               // This is the heavy-atom analysis: the neighbours are the heavy-atom
+               // antecedents of the donor and the acceptor (CB-OG1...O). The neighbour
+               // search also finds hydrogen atoms, and a hydrogen atom pointing at its
+               // acceptor makes the neighbour-donor-acceptor angle near zero - so, with
+               // hydrogen atoms in the model, the best-formed bonds were the ones that
+               // were rejected. Without them here, the result does not depend on
+               // the model having hydrogen atoms.
+               auto remove_hydrogen_atoms = [] (std::vector<std::pair<mmdb::Atom *, float> > &nm) {
+                  nm.erase(std::remove_if(nm.begin(), nm.end(),
+                                          [] (const std::pair<mmdb::Atom *, float> &p) {
+                                             return is_hydrogen_atom(p.first); }),
+                           nm.end());
+               };
+               remove_hydrogen_atoms(nm_1);
+               remove_hydrogen_atoms(nm_2);
+
                std::string res_type_1 = at_1->GetResName();
                std::string res_type_2 = at_2->GetResName();
 

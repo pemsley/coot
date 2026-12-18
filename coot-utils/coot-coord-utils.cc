@@ -6156,6 +6156,60 @@ coot::util::nucleotide_to_nucleotide(mmdb::Residue *residue,
    return std::pair<bool, clipper::RTop_orth> (good_rtop_flag, rtop);
 }
 
+std::pair<bool,clipper::RTop_orth>
+coot::util::pyranose_to_pyranose(mmdb::Residue *reference, mmdb::Residue *moving) {
+
+   bool good_rtop_flag = false;
+   clipper::Mat33<double> m_dum(1,0,0,0,1,0,0,0,1);
+   clipper::Coord_orth pt_dum(0,0,0);
+   clipper::RTop_orth rtop(m_dum, pt_dum);
+
+   // the ring atoms either side of the ring oxygen
+   std::vector<std::string> ring_atom_names = {" C1 ", " O5 ", " C5 "};
+
+   // first atom of that name (i.e. the first alt conf)
+   auto get_position = [] (mmdb::Residue *residue_p, const std::string &atom_name,
+                           clipper::Coord_orth &pos) {
+      mmdb::Atom **residue_atoms = 0;
+      int n_residue_atoms = 0;
+      residue_p->GetAtomTable(residue_atoms, n_residue_atoms);
+      for (int iat=0; iat<n_residue_atoms; iat++) {
+         mmdb::Atom *at = residue_atoms[iat];
+         if (! at->isTer()) {
+            if (std::string(at->GetAtomName()) == atom_name) {
+               pos = clipper::Coord_orth(at->x, at->y, at->z);
+               return true;
+            }
+         }
+      }
+      return false;
+   };
+
+   if (reference && moving) {
+      std::vector<clipper::Coord_orth> refrce_atom_positions;
+      std::vector<clipper::Coord_orth> moving_atom_positions;
+      for (const auto &atom_name : ring_atom_names) {
+         clipper::Coord_orth r, m;
+         if (get_position(reference, atom_name, r) && get_position(moving, atom_name, m)) {
+            refrce_atom_positions.push_back(r);
+            moving_atom_positions.push_back(m);
+         }
+      }
+      if (refrce_atom_positions.size() == ring_atom_names.size()) {
+         rtop = clipper::RTop_orth(moving_atom_positions, refrce_atom_positions);
+         good_rtop_flag = true;
+      }
+   }
+   return std::pair<bool, clipper::RTop_orth> (good_rtop_flag, rtop);
+}
+
+bool
+coot::util::is_pyranose_group(const std::string &group) {
+
+   return (group == "pyranose" || group == "D-pyranose" || group == "L-pyranose" ||
+           group == "D-SACCHARIDE" || group == "SACCHARIDE");
+}
+
 
 std::vector<std::pair<coot::atom_spec_t, std::string> >
 coot::util::gln_asn_b_factor_outliers(mmdb::Manager *mol) {

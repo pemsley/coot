@@ -753,6 +753,8 @@ void ensure_layla_initialized() {
       GtkApplicationWindow *win = coot::initialize_layla(app);
       // This is not correct
       // g.set_transient_for_main_window(GTK_WIDGET(win));
+      // so that "Import Molecule" in Layla can find the dictionaries that have been read into Coot
+      coot::layla::global_instance->set_host_monomer_library_info_store(g.Geom_p());
       CootLaylaNotifier* notifier = coot::layla::global_instance->get_notifier();
       g_signal_connect(notifier,
                      "cif-file-generated",

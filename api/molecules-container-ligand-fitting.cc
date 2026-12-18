@@ -181,13 +181,9 @@ molecules_container_t::fit_ligand_right_here(int imol_protein, int imol_map, int
             try {
                coot::minimol::molecule mmol(molecules[imol_ligand].atom_sel.mol);
                std::string res_name = get_first_residue_name(molecules[imol_ligand].atom_sel.mol);
-#ifdef __EMSCRIPTEN__
-               int n_threads = 3;
-#else
                int n_threads = coot::get_max_number_of_threads();
                n_threads = n_threads - 2;
                if (n_threads < 1) n_threads = 1;
-#endif
                // use the shared class thread pool (not a new local one)
                if (n_threads > static_cast<int>(thread_pool.size()))
                   n_threads = thread_pool.size();
@@ -257,7 +253,10 @@ molecules_container_t::fit_ligand_right_here(int imol_protein, int imol_map, int
                         float rmsd = molecules[imol_map].get_map_rmsd_approx();
                         int   jiggle_n_trials = 5000;
                         float jiggle_tf = 2.0;
-                        molecules[imol_in_hope].fit_to_map_by_random_jiggle_using_atom_selection(lig_cid, xmap, rmsd,
+                        // Don't use xmap here: molecules.push_back() above can move the molecules,
+                        // and then xmap refers to a map that is no longer there.
+                        const clipper::Xmap<float> &xmap_now = molecules[imol_map].xmap;
+                        molecules[imol_in_hope].fit_to_map_by_random_jiggle_using_atom_selection(lig_cid, xmap_now, rmsd,
                                                                                                  jiggle_n_trials, jiggle_tf);
                      }
                   }
@@ -267,7 +266,7 @@ molecules_container_t::fit_ligand_right_here(int imol_protein, int imol_map, int
                      clipper::Xmap<float> masked_map = wlig.masked_map();
                      clipper::CCP4MAPfile mapout;
                      mapout.open_write(file_name);
-                     mapout.export_xmap(xmap);
+                     mapout.export_xmap(molecules[imol_map].xmap);
                      mapout.close_write();
                   }
 
@@ -337,13 +336,9 @@ molecules_container_t::fit_ligand(int imol_protein, int imol_map, int imol_ligan
 
                coot::minimol::molecule mmol(molecules[imol_ligand].atom_sel.mol);
                std::string res_name = get_first_residue_name(molecules[imol_ligand].atom_sel.mol);
-#ifdef __EMSCRIPTEN__
-               int n_threads = 3;
-#else
                int n_threads = coot::get_max_number_of_threads();
                n_threads = n_threads - 2;
                if (n_threads < 1) n_threads = 1;
-#endif
                // use the shared class thread pool (not a new local one)
                if (n_threads > static_cast<int>(thread_pool.size()))
                   n_threads = thread_pool.size();

@@ -28,8 +28,8 @@ molecules_container_t::copy_molecule(int imol) {
       imol_new = molecules.size();
       std::string new_name = "copy-of-molecule-" + std::to_string(imol);
       const clipper::Xmap<float> &xmap = molecules[imol].xmap;
-      bool is_em = molecules[imol].is_EM_map();
-      molecules.push_back(coot::molecule_t(new_name, imol_new, xmap, is_em));
+      coot::molecule_t m(new_name, imol_new, xmap, molecules[imol]);
+      molecules.push_back(m);
    }
    return imol_new;
 }
@@ -507,7 +507,7 @@ molecules_container_t::minimize_energy(int imol, const std::string &atom_selecti
       status = molecules[imol].minimize(atom_selection_cid, n_cycles,
                                         do_rama_plot_restraints, rama_plot_weight,
                                         do_torsion_restraints, torsion_weight,
-                                        refinement_is_quiet, &geom, use_numerical_gradients);
+                                        refinement_is_quiet, &geom, &thread_pool, use_numerical_gradients);
       std::string mode = "COLOUR-BY-CHAIN-AND-DICTIONARY";
       bool draw_hydrogen_atoms_flag = true; // use data member as we do for draw_missing_residue_loops_flag?
       unsigned int smoothness_factor = 1;
@@ -555,7 +555,7 @@ molecules_container_t::minimize(int imol, const std::string &atom_selection_cid,
       status = molecules[imol].minimize(atom_selection_cid, n_cycles,
                                         do_rama_plot_restraints, rama_plot_weight,
                                         do_torsion_restraints, torsion_weight,
-                                        refinement_is_quiet, &geom, use_numerical_gradients);
+                                        refinement_is_quiet, &geom, &thread_pool, use_numerical_gradients);
 
    } else {
       std::cout << "WARNING:: " << __FUNCTION__ << "(): not a valid model molecule " << imol << std::endl;
@@ -894,17 +894,19 @@ molecules_container_t::get_dictionary_conformers_by_random_sampling(const std::s
 //! Change the type of a residue (for example, "TYR" to "PTY").
 //! The algorithm will superpose the mainchain CA, C and N and try to set matching torsion
 //! to the angle that they were in the reference structure.
-void
+int
 molecules_container_t::replace_residue(int imol, const std::string &residue_cid,
                                        const std::string &new_residue_type, int imol_enc) {
 
    int status = 0;
    if (is_valid_model_molecule(imol)) {
       status = molecules[imol].replace_residue(residue_cid, new_residue_type, imol_enc, geom);
+      if (status == 1)
+         set_updating_maps_need_an_update(imol);
    } else {
       std::cout << "WARNING:: " << __FUNCTION__ << "(): not a valid model molecule " << imol << std::endl;
    }
-   // return status
+   return status;
 }
 
 

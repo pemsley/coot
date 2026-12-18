@@ -73,7 +73,9 @@ AC_DEFUN([AX_BOOST_THREAD],
                      break;
                      ;;
                  xmingw32 )
-                     CXXFLAGS="-mthreads $CXXFLAGS"
+                     if ! $CXX --version 2>/dev/null | grep -qi clang; then
+                         CXXFLAGS="-mthreads $CXXFLAGS"
+                     fi
                      break;
                      ;;
                  *android* )
@@ -101,7 +103,9 @@ AC_DEFUN([AX_BOOST_THREAD],
                     break;
                     ;;
                 xmingw32 )
-                    BOOST_CPPFLAGS="-mthreads $BOOST_CPPFLAGS"
+                    if ! $CXX --version 2>/dev/null | grep -qi clang; then
+                        BOOST_CPPFLAGS="-mthreads $BOOST_CPPFLAGS"
+                    fi
                     break;
                     ;;
                 *android* )

@@ -391,6 +391,78 @@ coot::restraints_container_t::set_non_bonded_neighbour_residues_by_residue_vecto
 }
 
 
+// The residues that are in the restraints only for their non-bonded contacts (and the
+// fixed flanking residues) do not get bond restraints, so they never reach the loop in
+// make_restraints() that caches the energy type of the atom to which each Hydrogen is
+// bonded.  H_parent_atom_is_donor() is then false for every one of their Hydrogens and a
+// hydrogen bond donated by the environment to the moving atoms is scored as a clash
+// rather than given the 0.7A allowance.  So fill in the ones that are missing.
+//
+// Atoms that are already in the map keep the type they were given - that route has the
+// dictionary of the residue that the bond restraint came from (and the HIS/TRP
+// corrections).
+//
+void
+coot::restraints_container_t::fill_H_atom_parent_energy_type_atom_map(int imol,
+                                                                      const protein_geometry &geom) {
+
+   // one dictionary lookup per residue type, not per residue
+   std::map<std::string, std::pair<bool, dictionary_residue_restraints_t> > dictionary_cache;
+
+   for (int iat=0; iat<n_atoms; iat++) {
+
+      mmdb::Atom *H_at = atom[iat];
+      if (! H_at) continue;
+      if (H_at->isTer()) continue;
+      if (! is_hydrogen(H_at)) continue;
+      if (H_atom_parent_energy_type_atom_map.find(H_at) != H_atom_parent_energy_type_atom_map.end())
+         continue; // the bond restraints got there first
+
+      mmdb::Residue *residue_p = H_at->residue;
+      if (! residue_p) continue;
+
+      std::string res_name(residue_p->GetResName());
+      std::map<std::string, std::pair<bool, dictionary_residue_restraints_t> >::iterator it =
+         dictionary_cache.find(res_name);
+      if (it == dictionary_cache.end())
+         it = dictionary_cache.insert(std::make_pair(res_name,
+                                                     geom.get_monomer_restraints(res_name, imol))).first;
+      if (! it->second.first) continue; // no dictionary for this residue type
+      const dictionary_residue_restraints_t &dict = it->second.second;
+
+      std::string H_atom_name(H_at->name);
+      std::string parent_atom_name = dict.get_bonded_atom(H_atom_name);
+      if (parent_atom_name.empty()) continue;
+
+      // find that atom in this residue - preferring the matching alt conf, falling back
+      // to the blank one
+      mmdb::Atom **residue_atoms = 0;
+      int n_residue_atoms = 0;
+      residue_p->GetAtomTable(residue_atoms, n_residue_atoms);
+      std::string H_alt_conf(H_at->altLoc);
+      mmdb::Atom *parent_at = 0;
+      for (int jat=0; jat<n_residue_atoms; jat++) {
+         mmdb::Atom *at = residue_atoms[jat];
+         if (! at) continue;
+         if (parent_atom_name != std::string(at->name)) continue;
+         std::string at_alt_conf(at->altLoc);
+         if (at_alt_conf == H_alt_conf) {
+            parent_at = at;
+            break;
+         }
+         if (at_alt_conf.empty())
+            parent_at = at;
+      }
+      if (! parent_at) continue;
+
+      std::string te = dict.type_energy(std::string(parent_at->name));
+      if (te.empty()) continue;
+
+      H_atom_parent_energy_type_atom_map[H_at] = geom.get_h_bond_type(te);
+   }
+}
+
+
 bool
 coot::restraints_container_t::H_parent_atom_is_donor(mmdb::Atom *at) {
 

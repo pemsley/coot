@@ -57,11 +57,11 @@ namespace coot {
 
    // use env var COOT_N_THREADS (or fallback) to get the number of threads
    unsigned int get_max_number_of_threads();
-   // sets this:
-   static unsigned int coot_n_threads = 0;
    // using this:
    long get_number_of_threads_by_system_call();
 
+   // Set the maximum number of threads. 0 means "not set": the next call to
+   // get_max_number_of_threads() works it out again (from COOT_N_THREADS or the system).
    void set_max_number_of_threads(unsigned int n_threads);
 
    //! if you can try to get the directoy dir in this directory.
@@ -142,6 +142,9 @@ namespace coot {
       // use dds.erase(dds.size() - 1) to strip trailing "/" - see prefix_dir()
       std::string file_name_directory(const std::string &file_name);
       std::string file_name_extension(const std::string &file_name); // including the "."
+      // returns true if file_name ends with any entry of extensions
+      bool file_name_has_extension(const std::string &file_name,
+                                   const std::vector<std::string> &extensions);
       std::string file_name_non_directory(const std::string &file_name);
       bool extension_is_for_shelx_coords(const std::string &ext);
       bool extension_is_for_mdl_mol_or_mol2_coords(const std::string &ext);

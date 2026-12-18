@@ -26,6 +26,7 @@
 #include <vector>
 #include <utility>
 #include <algorithm>
+#include <iterator>
 #include <list>
 #include <time.h>
 #include "mgtree.h"

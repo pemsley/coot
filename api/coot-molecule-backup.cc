@@ -31,6 +31,8 @@
 
 #include "coords/mmdb.hh" // for write_atom_selection_file()
 
+bool coot::molecule_t::make_backups_default = true;
+
 std::string
 coot::molecule_t::make_backup(const std::string &modification_info_string) {
 

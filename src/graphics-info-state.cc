@@ -1272,16 +1272,12 @@ graphics_info_t::schemize_command_strings(const std::vector<std::string> &comman
 }
 
 
-/*! \brief is the given file name suitable to be read as coordinates? */
+/*! \brief is the given file name suitable to be read as coordinates (incl. gz)? */
 short int
 graphics_info_t::file_type_coords(const std::string &file_name) {
 
    short int state = 0;
-   std::string ext = coot::util::file_name_extension(file_name);
-   std::vector<std::string>::const_iterator it;
-   if (std::find(coordinates_glob_extensions->begin(),
-		 coordinates_glob_extensions->end(),
-		 ext) != coordinates_glob_extensions->end())
+   if (coot::util::file_name_has_extension(file_name, *coordinates_glob_extensions))
       state = 1;
    return state;
 }

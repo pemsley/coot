@@ -889,7 +889,6 @@ namespace coot {
          is_set = false;
          distortion_score = 0.0;
       }
-      bool initialised_p; // chose one!
       bool is_set;
       simple_restraint restraint;
       refinement_results_mini_stats_t mini_stats;
@@ -897,6 +896,7 @@ namespace coot {
       residue_spec_t residue_spec;
       double distortion_score;
       double get_distortion() const { return distortion_score; }
+      bool initialised_p() const { return is_set; }
    };
 
    class geometry_distortion_info_container_t {
@@ -962,9 +962,15 @@ namespace coot {
          max_resno = 0;
          min_resno = 0;
       }
+      void set_min_max(int min_resno_in, int max_resno_in) {
+         min_resno = min_resno_in;
+         max_resno = max_resno_in;
+      }
       double print() const;  // return the total distortion
       unsigned int size () const { return geometry_distortion.size(); }
       geometry_distortion_info_pod_t get_geometry_distortion_info(unsigned int idx) const;
+      // the sum of the distortions of the restraints - there are no atoms here with which
+      // to recalculate them (c.f. geometry_distortion_info_container_t::distortion())
       double get_distortion() const;
    };
 
@@ -2242,6 +2248,12 @@ namespace coot {
       //
       std::map<mmdb::Atom *, hb_t> H_atom_parent_energy_type_atom_map;
       bool H_parent_atom_is_donor(mmdb::Atom *at); // adds to the above map potentially
+      // The above map is filled as the bond restraints are made, so it only covers the
+      // residues that have them.  The residues that are here only for their non-bonded
+      // contacts have no bond restraints, so without this their Hydrogens are never
+      // recognized as donors and a hydrogen bond donated by the environment is scored as
+      // a clash.  Atoms already in the map are left alone.
+      void fill_H_atom_parent_energy_type_atom_map(int imol, const protein_geometry &geom);
 
       std::vector<mmdb::Link> links; // worry about deleting these. Are they just shall copies?
       void fill_links(mmdb::Manager *mol); // if they were not passed in the constructor.

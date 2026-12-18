@@ -579,6 +579,24 @@ molecules_container_t::get_ligand_validation_vs_dictionary(int imol,
    return v;
 }
 
+//! ligand validation in the context of its surroundings - the restraints are made
+//! against the whole molecule, as they are in refinement, so the ligand's contacts with
+//! the protein are included
+//!
+//! @return a `geometry_distortion_info_pod_container_t` for the ligand
+coot::geometry_distortion_info_pod_container_t
+molecules_container_t::get_ligand_validation_vs_environment(int imol,
+                                                            const std::string &ligand_cid) {
+
+   coot::geometry_distortion_info_pod_container_t dc;
+   if (is_valid_model_molecule(imol)) {
+      dc = molecules[imol].geometric_distortions_for_ligand_in_environment(ligand_cid, geom, thread_pool);
+   } else {
+      std::cout << "WARNING:: " << __FUNCTION__ << "(): not a valid model molecule " << imol << std::endl;
+   }
+   return dc;
+}
+
 //! General fragment distortion analysis
 //!
 //! @param imol is the model molecule index

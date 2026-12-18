@@ -70,6 +70,8 @@ class LaylaState {
 
     /// Store of monomer library information
     std::unique_ptr<protein_geometry> monomer_library_info_store;
+    /// The dictionary store of the host program (when Layla is embedded). Not owned by us.
+    const protein_geometry* host_monomer_library_info_store;
     std::unique_ptr<InchiKeyDatabase> inchi_key_database;
 
     /// Adds the molecule to the canvas.
@@ -91,6 +93,10 @@ class LaylaState {
 
     ///Useful for signal handlers
     CootLigandEditorCanvas* get_canvas() const noexcept;
+
+    /// Lets "Import Molecule" find the dictionaries that the host program has
+    /// (e.g. those that the user imported from a cif file). Only read, never modified.
+    void set_host_monomer_library_info_store(const protein_geometry* geom_p) noexcept;
 
     /// Uses the `inchi_key_database` to look up th given inchi key
     std::optional<InchiKeyLookupResult> lookup_inchi_key(const std::string& inchi_key) const noexcept;
@@ -132,12 +138,22 @@ class LaylaState {
 
 /// Let this be the singleton used by the editor executable.
 /// Could by used by Coot as well.
+#ifdef WINDOWS_MINGW
+extern "C" G_MODULE_EXPORT
+LaylaState* global_instance;
+#else
 inline LaylaState* global_instance = nullptr;
+#endif
 
 /// Global GtkBuilder created from `layla.ui`.
 /// Used for accessing widgets inside dialogs 
 /// from within signal handlers.
+#ifdef WINDOWS_MINGW
+extern "C" G_MODULE_EXPORT
+GtkBuilder* global_layla_gtk_builder;
+#else
 inline GtkBuilder* global_layla_gtk_builder = nullptr;
+#endif
 
 void initialize_global_instance(CootLigandEditorCanvas* canvas, GtkWindow* win, GtkLabel* status_label = nullptr);
 

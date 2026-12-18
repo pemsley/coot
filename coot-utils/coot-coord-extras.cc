@@ -2276,8 +2276,9 @@ coot::util::mutate_by_overlap(mmdb::Residue *residue_p, mmdb::Manager *mol,
 
    int status = 0;
 
-   bool is_nucl = is_nucleotide(residue_p);
-   bool is_aa   = residue_p->isAminoacid();
+   bool is_nucl  = is_nucleotide(residue_p);
+   bool is_aa    = residue_p->isAminoacid();
+   bool is_sugar = is_pyranose_group(restraints_current_type.residue_info.group);
 
    bool debug = false;
 
@@ -2382,7 +2383,6 @@ coot::util::mutate_by_overlap(mmdb::Residue *residue_p, mmdb::Manager *mol,
             mol->FinishStructEdit(); // needed?
             pdbcleanup_serial_residue_numbers(mol);
 
-            delete mol_from_restraints_residue;
             delete mol_from_restraints_residue_2;
 
             status = 1;
@@ -2412,7 +2412,46 @@ coot::util::mutate_by_overlap(mmdb::Residue *residue_p, mmdb::Manager *mol,
 
             status = 1;
          }
+
+         if (! is_aa && ! is_nucl && is_sugar) {
+
+            std::pair<bool, clipper::RTop_orth> rtop_info =
+               pyranose_to_pyranose(residue_p, restraints_residue_p);
+
+            if (rtop_info.first) {
+               transform_atoms(restraints_residue_p, rtop_info.second);
+
+               // match the exocyclic torsions (e.g. O6), then superpose again
+               const auto &tr_ligand  = restraints_new_type.torsion_restraint;
+               const auto &tr_res_ref = restraints_current_type.torsion_restraint;
+               match_torsions mt(restraints_residue_p, residue_p, restraints_new_type);
+               mt.match(tr_ligand, tr_res_ref);
+
+               rtop_info = pyranose_to_pyranose(residue_p, restraints_residue_p);
+               if (rtop_info.first)
+                  transform_atoms(restraints_residue_p, rtop_info.second);
+
+               reposition_copy_or_delete_atoms(residue_p, restraints_residue_p, true, false);
+
+               std::string new_residue_name = restraints_new_type.residue_info.comp_id;
+               convert_to_hetatoms(residue_p);
+               residue_p->SetResName(new_residue_name.c_str());
+
+               // the old LINKs (glycosidic or to ASN etc.) no longer apply to the new sugar
+               delete_residue_references_in_header_info(residue_p, mol);
+
+               mol->FinishStructEdit();
+               pdbcleanup_serial_residue_numbers(mol);
+
+               status = 1;
+            } else {
+               std::cout << "WARNING:: mutate_by_overlap(): sugar replacement needs C1, O5 and C5 "
+                         << "in both the current residue and " << restraints_new_type.residue_info.comp_id
+                         << std::endl;
+            }
+         }
       }
+      delete mol_from_restraints_residue;
    }
    delete restraints_residue_p;
    return status;

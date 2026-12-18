@@ -178,6 +178,7 @@ namespace coot {
       bool clashable_alt_confs(mmdb::Atom *at_1, mmdb::Atom *at_2) const;
       std::vector<double> env_residue_radii;
       void setup_env_residue_atoms_radii(int i_sel_hnd_env_atoms); // fill above
+      void setup_env_residue_atoms_radii(mmdb::Atom **env_residue_atoms, int n_env_residue_atoms);
       // which calls:
       double type_energy_to_radius(const std::string &te) const;
 

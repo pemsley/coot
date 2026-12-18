@@ -25,6 +25,7 @@
  */
 
 #include <cstddef>
+#include <filesystem>
 #include <iostream>
 #include <string>
 #include <gtk/gtk.h>
@@ -1407,6 +1408,16 @@ startup_application_activate(GtkApplication *application,
       setup_python_with_coot_modules(argc, argv);
 
       setup_gui_components();
+#ifndef HAVE_VTE
+      // we want to disable the terminals buttons
+      for (const char *name : {"command_terminal_action", "AI_terminal_action"}) {
+         GAction *a = g_action_map_lookup_action(G_ACTION_MAP(application), name);
+         if (a) {
+            g_simple_action_set_enabled(G_SIMPLE_ACTION(a), FALSE);
+         }
+      }
+#endif
+
       setup_go_to_residue_keyboarding_mode_entry_signals();
 
       handle_start_scripts(); // what used to be in ~/.coot/*.py.
@@ -1428,6 +1439,12 @@ startup_application_activate(GtkApplication *application,
             std::filesystem::path state_py = state_home / "0-coot.state.py";
             if (std::filesystem::exists(state_py)) {
                show_first_startup_dialog = false;
+            } else {
+               std::filesystem::path pref_py = xdg.get_config_home() / "Preferences" / "coot_preferences.py";
+               if (std::filesystem::exists(pref_py)) {
+                  // we already have preferences, so we skip the question for mouse button
+                  show_first_startup_dialog = false;
+               }
             }
          }
          if (show_first_startup_dialog) {

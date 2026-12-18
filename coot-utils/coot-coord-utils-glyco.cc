@@ -726,12 +726,8 @@ coot::glyco_tree_t::is_pyranose(mmdb::Residue *residue_p) const {
    bool is_pyranose = false;
    try {
 
-      // CCD and Acedrg use D-SACCHARIDE or SACCHARIDE (FUC) for monomer groups
-      //
       std::string group = geom_p->get_group(residue_p);
-      if (group == "pyranose" || group == "D-pyranose" || group == "L-pyranose" ||
-          group == "D-SACCHARIDE" || group == "SACCHARIDE")
-         is_pyranose = true;
+      is_pyranose = util::is_pyranose_group(group);
    }
    catch (const std::runtime_error &rte) {
       std::cout << "ERROR::" << rte.what() << std::endl;

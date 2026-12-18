@@ -47,6 +47,7 @@
 #include "coords/mmdb-extras.hh"
 
 #include "mmdb2/mmdb_atom.h"
+#include "utils/coot-utils.hh" // for get_max_number_of_threads()
 #include "utils/logging.hh"
 extern logging logger;
 
@@ -64,11 +65,34 @@ molecules_container_t::~molecules_container_t() {
    standard_residues_asc.clear_up();
 }
 
+// It is the molecule that makes the backup (molecule_t::make_backup()), so the
+// state has to be passed on to the molecules: those that we have now, and, by
+// way of the default for new molecules, those that are made later.
+void
+molecules_container_t::set_make_backups(bool state) {
+
+   make_backups_flag = state;
+   coot::molecule_t::make_backups_default = state;
+   for (auto &m : molecules)
+      m.set_really_do_backups(state);
+}
+
+// The number of threads for the thread pool of a new container: at most 8 and
+// not more than the limit that the user has (or the system has) set.
+static unsigned int
+initial_thread_pool_size() {
+
+   unsigned int n = coot::get_max_number_of_threads();
+   if (n > 8) n = 8;
+   if (n < 1) n = 1;
+   return n;
+}
+
 //! the one and only constructor
 // verbose is an optional arg, default true
 molecules_container_t::molecules_container_t(bool verbose) :
    ramachandrans_container(ramachandrans_container_t()),
-   thread_pool(8) {
+   thread_pool(initial_thread_pool_size()) {
    if (! verbose) geom.set_verbose(false);
    init();
 }
@@ -102,7 +126,9 @@ molecules_container_t::init() {
    read_standard_residues();
    interrupt_long_term_job = false;
    contouring_time = 0;
-   make_backups_flag = true;
+   // not set_make_backups(true): making a new container should not change
+   // the default for the molecules of another container.
+   make_backups_flag = coot::molecule_t::make_backups_default;
 
    // thread_pool.resize(8); // now in the constructor
 
@@ -1954,6 +1980,21 @@ molecules_container_t::write_map(int imol, const std::string &file_name) const {
 
 }
 
+std::vector<int>
+molecules_container_t::get_map_data_range(int imol) const {
+
+   std::vector<int> range;
+   if (is_valid_map_molecule(imol)) {
+      std::pair<bool, clipper::Grid_range> r = molecules[imol].get_map_data_range();
+      if (r.first) {
+         const clipper::Coord_grid &g0 = r.second.min();
+         const clipper::Coord_grid &g1 = r.second.max();
+         range = { g0.u(), g0.v(), g0.w(), g1.u(), g1.v(), g1.w() };
+      }
+   }
+   return range;
+}
+
 // Mode is "COLOUR-BY-CHAIN-AND-DICTIONARY" or "CA+LIGANDS"
 coot::simple_mesh_t
 molecules_container_t::get_bonds_mesh(int imol, const std::string &mode,
@@ -3222,6 +3263,7 @@ int molecules_container_t::gaussian_surface_to_map_molecule(int imol_ref, int im
             }
             bool is_em_map = true; // not sure
             coot::molecule_t m = coot::molecule_t(name, imol_new, xmap, is_em_map);
+            m.copy_map_data_range_from(molecules[imol_ref]); // it is on the grid of the reference map
             molecules.push_back(m);
             mol->DeleteSelection(sel_hnd);
          }
@@ -3448,6 +3490,7 @@ molecules_container_t::sharpen_blur_map(int imol_map, float b_factor, bool in_pl
          cm.xmap = xmap_new;
          // a sharpened/blurred difference map is still a difference map
          cm.set_map_is_difference_map(molecules[imol_map].is_difference_map_p());
+         cm.copy_map_data_range_from(molecules[imol_map]);
          molecules.push_back(cm);
       }
    }
@@ -3482,6 +3525,7 @@ molecules_container_t::sharpen_blur_map_with_resample(int imol_map, float b_fact
          cm.xmap = xmap_new;
          // a sharpened/blurred/resampled difference map is still a difference map
          cm.set_map_is_difference_map(molecules[imol_map].is_difference_map_p());
+         cm.copy_map_data_range_from(molecules[imol_map]); // a different grid, the same box
          molecules.push_back(cm);
       }
    }
@@ -3508,12 +3552,11 @@ molecules_container_t::make_masked_maps_split_by_chain(int imol, int imol_map) {
          // std::cout << "INFO:: made " << maps.size() << " masked maps" << std::endl;
          logger.log(log_t::INFO, "made", maps.size(), "masked maps");
          std::string orig_map_name = molecules[imol_map].get_name();
-         bool is_em_flag = molecules[imol_map].is_EM_map();
          for(unsigned int i=0; i<maps.size(); i++) {
             std::string map_name = std::string("Map for chain ") + maps[i].first;
             map_name += std::string(" of ") + orig_map_name;
             int idx = molecules.size();
-            coot::molecule_t cm(map_name, idx, maps[i].second, is_em_flag);
+            coot::molecule_t cm(map_name, idx, maps[i].second, molecules[imol_map]);
             molecules.push_back(cm);
             v.push_back(idx);
          }
@@ -3563,8 +3606,7 @@ molecules_container_t::mask_map_by_atom_selection(int imol_coords, int imol_map,
          imol_map_new = molecules.size();
          std::string name = get_molecule_name(imol_map);
          std::string new_name = name + " Masked Map";
-         bool is_em_map_flag = molecules[imol_map].is_EM_map();
-         coot::molecule_t cm(new_name, imol_map_new, lig.masked_map(), is_em_map_flag);
+         coot::molecule_t cm(new_name, imol_map_new, lig.masked_map(), molecules[imol_map]);
          molecules.push_back(cm);
          molecules[imol_coords].atom_sel.mol->DeleteSelection(selectionhandle);
       } else {
@@ -3724,7 +3766,18 @@ molecules_container_t::flip_hand(int imol_map) {
       coot::util::flip_hand(&xmap);
       std::string name = "Flipped Hand of " + molecules[imol_map].get_name();
       imol_new = molecules.size();
-      molecules.push_back(coot::molecule_t(name, imol_new, xmap, true));
+      coot::molecule_t m(name, imol_new, xmap, true);
+      // The flip is an inversion through the origin, so the grid point g goes to -g,
+      // and so does the box of the data.
+      std::pair<bool, clipper::Grid_range> dr = molecules[imol_map].get_map_data_range();
+      if (dr.first) {
+         const clipper::Coord_grid &g0 = dr.second.min();
+         const clipper::Coord_grid &g1 = dr.second.max();
+         clipper::Grid_range flipped(clipper::Coord_grid(-g1.u(), -g1.v(), -g1.w()),
+                                     clipper::Coord_grid(-g0.u(), -g0.v(), -g0.w()));
+         m.set_map_data_range(flipped, xmap.grid_sampling());
+      }
+      molecules.push_back(m);
    }
    return imol_new;
 }
@@ -3896,6 +3949,11 @@ molecules_container_t::molecule_to_mmCIF_string(int imol) const {
 void
 molecules_container_t::set_max_number_of_threads(unsigned int n_threads) {
    coot::set_max_number_of_threads(n_threads);
+   // n_threads = 0 means "use the default". The thread pool must never have 0 threads:
+   // nothing that is pushed to such a pool is run, so a function that waits for the
+   // results would never return.
+   if (n_threads == 0)
+      n_threads = initial_thread_pool_size();
    thread_pool.resize(n_threads);
 }
 
@@ -3921,12 +3979,15 @@ molecules_container_t::test_the_threading(int n_threads) {
    };
 
    int imol_map = read_mtz(reference_data("moorhen-tutorial-map-number-1.mtz"), "FWT", "PHWT", "W", false, false);
+   // this is a timing test, so put the limit back afterwards
+   unsigned int n_threads_previous = coot::get_max_number_of_threads();
    coot::set_max_number_of_threads(n_threads);
    float radius = 50;
    auto tp_0 = std::chrono::high_resolution_clock::now();
    coot::simple_mesh_t map_mesh = get_map_contours_mesh(imol_map, 55,10,10, radius, 0.12);
    auto tp_1 = std::chrono::high_resolution_clock::now();
    auto d10 = std::chrono::duration_cast<std::chrono::milliseconds>(tp_1 - tp_0).count();
+   coot::set_max_number_of_threads(n_threads_previous);
    close_molecule(imol_map);
    return d10;
 }

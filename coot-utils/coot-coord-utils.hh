@@ -1368,6 +1368,16 @@ namespace coot {
                                                                   bool use_old_style_naming); // Cd, Ar
                                                                                 // (modern is C and DA).
 
+      // Return the RTop that matches moving to reference using the pyranose
+      // ring atoms C1, O5 and C5. First return is false if any
+      // of those atoms are missing from either residue.
+      std::pair<bool,clipper::RTop_orth> pyranose_to_pyranose(mmdb::Residue *reference,
+                                                              mmdb::Residue *moving);
+
+      // is this dictionary group (residue_info.group) a pyranose sugar?
+      // CCD and Acedrg use D-SACCHARIDE or SACCHARIDE (FUC) for monomer groups
+      bool is_pyranose_group(const std::string &group);
+
       // mutate the atoms of the residue with altLoc alt_conf (this
       // should be called multiple times for residues with alt_confs).
       // Return mutated state.

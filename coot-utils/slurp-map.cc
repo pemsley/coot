@@ -22,6 +22,20 @@
 #include <system_error>
 #include <chrono>
 #include <zlib.h>
+#include <cstring>
+#include <algorithm>
+#include <cerrno>
+#ifdef WINDOWS_MINGW
+// BL says:: on Windows we need to use this to check filesize reliably.
+#include <filesystem>
+// helper function for reading/recasting so far for windows only - consider generally!?
+template <typename T>
+static inline T read_raw(const char *p) {
+   T v;
+   std::memcpy(&v, p, sizeof(T));
+   return v;
+}
+#endif
 
 #include "utils/coot-utils.hh"
 #include "slurp-map.hh"
@@ -69,7 +83,8 @@ coot::util::is_basic_em_map_file(const std::string &file_name) {
 coot::util::slurp_map_result_t
 coot::util::slurp_fill_xmap_from_map_file(const std::string &file_name,
                                           clipper::Xmap<float> *xmap_p,
-                                          bool check_only) { // default arg, false
+                                          bool check_only, // default arg, false
+                                          clipper::Grid_range *data_range_p) { // default arg, nullptr
 
    auto test_do_something = [] (std::basic_streambuf<char> *data) {
       bool debug = true;
@@ -89,19 +104,27 @@ coot::util::slurp_fill_xmap_from_map_file(const std::string &file_name,
 
    auto slurp_fill_xmap_from_gz_map_file = [] (const std::string &file_name,
                                                clipper::Xmap<float> *xmap_p,
-                                               bool check_only) {
+                                               bool check_only,
+                                               clipper::Grid_range *data_range_p) {
 
       slurp_map_result_t status = slurp_map_result_t::UNRESOLVED;
       struct stat s;
       int fstat = stat(file_name.c_str(), &s);
+      if (fstat != 0 && errno == EOVERFLOW) fstat = 0; // file > 2GB: stat() can't describe it, gzopen() can
       if (fstat == 0) {
          gzFile file = gzopen(file_name.c_str(), "rb");
+         if (! file) {
+            std::cout<<"WARNING::gzopen failed for " << file_name <<std::endl;
+            return slurp_map_result_t::FAIL;
+         }
          int z_status = Z_OK;
          voidp_buffer_t buff(4);
          size_t read_pos = 0;
+         const unsigned int max_chunk = 64u * 1024u * 1024u; // 64MB per call, safely under any int/uint limit
          while (! gzeof(file)) {
             size_t space_remaining = buff.size() - read_pos;
-            int bytes_read = gzread(file, (char *)buff.get() + read_pos, space_remaining);
+            unsigned int this_chunk = static_cast<unsigned int>(std::min(space_remaining, static_cast<size_t>(max_chunk)));
+            int bytes_read = gzread(file, (char *)buff.get() + read_pos, this_chunk);
             const char *error_message = gzerror(file, &z_status);
             if ((bytes_read == -1) || z_status != Z_OK) {
                std::cout << "WARNING:: gz read error for " << file_name << " "
@@ -122,7 +145,7 @@ coot::util::slurp_fill_xmap_from_map_file(const std::string &file_name,
          }
          *((char *)buff.get() + read_pos) = 0;
          char *data = reinterpret_cast< char *>(buff.get());
-         status = slurp_parse_xmap_data(data, xmap_p, check_only); // fill xmap
+         status = slurp_parse_xmap_data(data, xmap_p, check_only, data_range_p); // fill xmap
          std::cout << "DEBUG:: slurp_parse_xmap_data() returned with status "
                    << int(status) << std::endl;
       }
@@ -139,13 +162,31 @@ coot::util::slurp_fill_xmap_from_map_file(const std::string &file_name,
       if (is_gzip) {
          // This can fail (at the moment) if the axes are not in X,Y,Z order.
          // Also, this returns false when there is PANDDA:: in the header.
-         status = slurp_fill_xmap_from_gz_map_file(file_name, xmap_p, check_only);
+         status = slurp_fill_xmap_from_gz_map_file(file_name, xmap_p, check_only, data_range_p);
       } else {
          struct stat s;
          int fstat = stat(file_name.c_str(), &s);
+         if (fstat != 0 && errno == EOVERFLOW) fstat = 0; // file > 2GB: stat() can't describe it
          if (fstat == 0) {
             FILE *fptr = fopen(file_name.c_str(), "rb");
+            if (! fptr) {
+               std::cout << "WARNING:: failed to open " << file_name << " " << std::strerror(errno) << std::endl;
+               return slurp_map_result_t::FAIL;   // or status
+            }
+#if !defined WINDOWS_MINGW
             off_t st_size = s.st_size;
+#else
+            // BL says:: st_size is not working reliably on windows esp for large files
+            // so replace with filesystem file size check; could be a general change
+            std::error_code size_error;
+            auto st_size = std::filesystem::file_size(file_name, size_error);
+            if (size_error) {
+               // should bail here?!
+               std::cerr << "BL INFO:: Error getting file size: " << size_error.message() << std::endl;
+               fclose(fptr);
+               return slurp_map_result_t::FAIL; // FAIL
+            }
+#endif
             // std::cout << "st_size: " << st_size << std::endl;
             try {
                // 20231006-PE as it used to be.
@@ -157,7 +198,7 @@ coot::util::slurp_fill_xmap_from_map_file(const std::string &file_name,
                if (st_size_2 == 1) {
                   // Happy Path
                   if (st_size > 1024) {
-                     status = slurp_parse_xmap_data(data, xmap_p, check_only); // fill xmap
+                     status = slurp_parse_xmap_data(data, xmap_p, check_only, data_range_p); // fill xmap
                   } else {
                      std::cout << "WARNING:: bad read " << file_name << std::endl;
                   }
@@ -188,7 +229,8 @@ coot::util::slurp_fill_xmap_from_map_file(const std::string &file_name,
 coot::util::slurp_map_result_t
 coot::util::slurp_parse_xmap_data(char *data,
                                   clipper::Xmap<float> *xmap_p,
-                                  bool check_only) {
+                                  bool check_only,
+                                  clipper::Grid_range *data_range_p) {
 
    bool debug = false;
    bool print_labels = true;
@@ -372,6 +414,17 @@ coot::util::slurp_parse_xmap_data(char *data,
 
    clipper::Grid_range gr(coord_grid_min, coord_grid_max);
 
+   if (data_range_p) {
+      // The grid points the data covers, in u, v, w: columns, rows and sections from their starts.
+      int starts_crs[3] = { nx_start, ny_start, nz_start };
+      int counts_crs[3] = { n_cols, n_rows, n_secs };
+      clipper::Coord_grid data_min(starts_crs[axis_order_xyz[0]], starts_crs[axis_order_xyz[1]], starts_crs[axis_order_xyz[2]]);
+      clipper::Coord_grid data_max(data_min.u() + counts_crs[axis_order_xyz[0]] - 1,
+                                   data_min.v() + counts_crs[axis_order_xyz[1]] - 1,
+                                   data_min.w() + counts_crs[axis_order_xyz[2]] - 1);
+      *data_range_p = clipper::Grid_range(data_min, data_max);
+   }
+
    clipper::Xmap<float>::Map_reference_coord i0 = clipper::Xmap<float>::Map_reference_coord(*xmap_p, gr.min());
    clipper::Coord_grid gr_max = gr.max();
    clipper::Xmap<float> &xmap = *xmap_p;
@@ -404,15 +457,19 @@ coot::util::slurp_parse_xmap_data(char *data,
       clipper::Coord_grid cg_1(gs.nu()-1, gs.nv()-1, section_stop-1);
       clipper::Grid_map grid(cg_0, cg_1);
       clipper::Xmap_base::Map_reference_coord ix(*xmap, grid.min()), iu, iv, iw;
-      unsigned int offset = section_start * n_rows * n_cols;
+      std::ptrdiff_t offset = static_cast<std::ptrdiff_t>(section_start) * n_rows * n_cols;
       unsigned int c_u = 0;
       for ( iu = ix; iu.coord().u() <= grid.max().u(); iu.next_u() ) {
          unsigned int c_v = 0;
          for ( iv = iu; iv.coord().v() <= grid.max().v(); iv.next_v() ) {
             unsigned int c_w = 0;
             for ( iw = iv; iw.coord().w() <= grid.max().w(); iw.next_w() ) {
-               unsigned int grid_offset = c_u * gs.nu() * gs.nv() + c_v * gs.nv() + c_w;
+               std::ptrdiff_t grid_offset = static_cast<std::ptrdiff_t>(c_u) * gs.nu() * gs.nv() + static_cast<std::ptrdiff_t>(c_v) * gs.nv() + c_w;
+#if !defined WINDOWS_MINGW
                const float f = *reinterpret_cast<const float *>(map_data + 4 * offset + 4 * grid_offset);
+#else
+               const float f = read_raw<float>(map_data + 4 * offset + 4 * grid_offset);
+#endif
 
                if (true) { // debugging
                   bool unlocked = false;
@@ -443,7 +500,7 @@ coot::util::slurp_parse_xmap_data(char *data,
                                 std::atomic<bool> &print_lock) {
 
 
-                               int offset = start_stop_section_index.first * n_rows * n_cols;
+                               std::ptrdiff_t offset = static_cast<std::ptrdiff_t>(start_stop_section_index.first) * n_rows * n_cols;
                                int crs[3];  // col,row,sec coordinate
                                clipper::Xmap<float>::Map_reference_coord mrc(*xmap);
                                // this is unsigned int because split_indices returns unsigned int pairs.
@@ -472,7 +529,14 @@ coot::util::slurp_parse_xmap_data(char *data,
                                                                           crs[axis_order_xyz[1]],
                                                                           crs[axis_order_xyz[2]]));
                                         if (data_size == 4) { // typical floating point data
+                                          // BL (and Claude) says: recasting may cause issues here esp if not compiled using
+                                          // -fno-strict-aliasing flag. Therefore we use memcpy (via helper function read_raw)
+                                          // to recast without allowing the optimiser to mess it up.
+#if !defined WINDOWS_MINGW
                                            float f = *reinterpret_cast<const float *>(map_data + 4 * offset);
+#else
+                                           float f = read_raw<float>(map_data + 4 * offset);
+#endif
                                            if (f >  10000) f = 0;
                                            if (f < -10000) f = 0;
                                            (*xmap)[mrc] = f;
@@ -506,7 +570,7 @@ coot::util::slurp_parse_xmap_data(char *data,
    if (n_threads < 2) single_thread_slurp = true;
 
    if (single_thread_slurp) {
-      int offset = 0;
+      std::ptrdiff_t offset = 0;
       int crs[3];  // col,row,sec coordinate
       clipper::Xmap<float>::Map_reference_coord mrc(xmap);
       std::cout << "info:: n_sections: " << n_secs  << std::endl;
@@ -517,7 +581,11 @@ coot::util::slurp_parse_xmap_data(char *data,
             for ( int icol = 0; icol < n_cols; icol++ ) {
                crs[0] = icol + nx_start;
                mrc.set_coord( clipper::Coord_grid( crs[axis_order_xyz[0]], crs[axis_order_xyz[1]], crs[axis_order_xyz[2]] ) );
+#if !defined WINDOWS_MINGW
                float f = *reinterpret_cast<float *>(map_data + 4 * offset);
+#else
+               float f = read_raw<float>(map_data + 4 * offset);
+#endif
                if (f >  10000) f = 0;
                if (f < -10000) f = 0;
                xmap[mrc] = f;
@@ -527,7 +595,12 @@ coot::util::slurp_parse_xmap_data(char *data,
       }
       status = slurp_map_result_t::OK;
    } else {
+#if !defined WINDOWS_MINGW
       std::vector<std::pair<unsigned int, unsigned int> > airs = atom_index_ranges(n_secs, n_threads);
+#else
+      // using a simpler version to get the ranges (maybe universially usable)
+      std::vector<std::pair<unsigned int, unsigned int> > airs = atom_index_ranges_mod(n_secs, n_threads);
+#endif
       std::vector<std::thread> threads;
       std::atomic<bool> print_lock(false);
       try {
@@ -690,9 +763,18 @@ coot::util::get_map_labels(const std::string &file_name) {
 
    struct stat s;
    int fstat = stat(file_name.c_str(), &s);
+   if (fstat != 0 && errno == EOVERFLOW) { s.st_size = 1024; fstat = 0; } // big file: only the header is read
    if (fstat == 0) {
       FILE *fptr = fopen(file_name.c_str(), "rb");
+      if (! fptr) {
+         std::cout << "WARNING:: failed to open " << file_name << " " << std::strerror(errno) << std::endl;
+         return v;   // whatever this is, beter status
+      }
       off_t st_size = s.st_size;
+      if (st_size >=1024) {
+         // BL says:: only read the header!?
+         st_size = 1024;
+      }
       std::cout << "get_map_labels(): st_size: " << st_size << std::endl;
       try {
          // 20231006-PE as it used to be.
@@ -703,10 +785,11 @@ coot::util::get_map_labels(const std::string &file_name) {
          fclose(fptr);
          if (st_size_2 == 1) {
             // Happy Path
-            if (st_size > 1024) {
+            if (st_size >= 1024) {
                v = slurp_parse_get_labels(data);
             }
          }
+         delete [] space;
       }
       catch (const std::bad_alloc &e) {
          std::cout << "WARNING:: out-of-memory " << st_size+1 << " " << e.what() << std::endl;

@@ -26,6 +26,10 @@
 #include <thread>
 #include <iostream>
 #include <iomanip>
+#include <fstream>
+#include <cstring>
+#include <cmath>
+#include <cstdint>
 
 #include <clipper/ccp4/ccp4_map_io.h>
 
@@ -50,10 +54,124 @@ coot::molecule_t::set_map_colour(coot::colour_holder ch) {
    map_colour = ch;
 }
 
+// Write the xmap over the grid range gr as a CCP4/MRC map: X, Y, Z order, P1, mode 2, with the
+// range's start in NXSTART, NYSTART, NZSTART. clipper's export_xmap writes the ASU, which for P1
+// is the cell from 0; its export_nxmap can write a range, but in Y, X, Z order, which Coot's own
+// (slurp) reader does not read.
+//
+// The map is written a section at a time (so that there is no second copy of the map in
+// memory) and the header, which has the statistics of the data, is written again at the end.
+// @return 1 on success.
+static int
+write_ccp4_map_over_range(const clipper::Xmap<float> &xmap, const clipper::Grid_range &gr,
+                          const std::string &file_name) {
+
+   const clipper::Coord_grid g0 = gr.min();
+   const clipper::Coord_grid g1 = gr.max();
+   const int n[3] = { g1.u() - g0.u() + 1, g1.v() - g0.v() + 1, g1.w() - g0.w() + 1 };
+   if (n[0] <= 0 || n[1] <= 0 || n[2] <= 0) return 0;
+
+   // 256 four-byte words, in this machine's byte order (the machine stamp says which)
+   std::vector<char> header(1024, 0);
+   auto set_int   = [&header] (int word, int32_t value) { std::memcpy(&header[4 * word], &value, 4); };
+   auto set_float = [&header] (int word, float value)   { std::memcpy(&header[4 * word], &value, 4); };
+   const clipper::Grid_sampling &gs = xmap.grid_sampling();
+   const clipper::Cell_descr &cd = xmap.cell().descr();
+   for (int i = 0; i < 3; i++) set_int(i, n[i]);       // NC, NR, NS
+   set_int(3, 2);                                      // MODE: 32-bit reals
+   set_int(4, g0.u()); set_int(5, g0.v()); set_int(6, g0.w()); // NCSTART, NRSTART, NSSTART
+   set_int(7, gs.nu()); set_int(8, gs.nv()); set_int(9, gs.nw()); // MX, MY, MZ
+   set_float(10, cd.a()); set_float(11, cd.b()); set_float(12, cd.c());
+   set_float(13, cd.alpha_deg()); set_float(14, cd.beta_deg()); set_float(15, cd.gamma_deg());
+   set_int(16, 1); set_int(17, 2); set_int(18, 3);     // MAPC, MAPR, MAPS: X, Y, Z
+   set_int(22, 1);                                     // ISPG: P1
+   set_int(23, 0);                                     // NSYMBT: no symmetry records
+   set_int(27, 20140);                                 // NVERSION: MRC2014
+   std::memcpy(&header[4 * 52], "MAP ", 4);
+   const uint16_t one = 1;
+   const bool little_endian = *reinterpret_cast<const unsigned char *>(&one) == 1;
+   header[4 * 53]     = little_endian ? 0x44 : 0x11;
+   header[4 * 53 + 1] = little_endian ? 0x44 : 0x11;
+   set_int(55, 1);                                     // NLABL
+   const std::string label = "Coot: written over the data's range of the grid";
+   std::memcpy(&header[4 * 56], label.c_str(), std::min<std::size_t>(label.size(), 80));
+
+   std::ofstream f(file_name, std::ios::binary);
+   if (! f) return 0;
+   f.write(header.data(), header.size()); // the statistics are filled in below
+
+   std::vector<float> section(static_cast<std::size_t>(n[0]) * n[1]);
+   double sum = 0.0, sum_sq = 0.0;
+   float d_min = 0.0f, d_max = 0.0f;
+   bool first = true;
+   for (int w = g0.w(); w <= g1.w(); w++) {
+      std::size_t idx = 0;
+      for (int v = g0.v(); v <= g1.v(); v++) {
+         clipper::Xmap<float>::Map_reference_coord ix(xmap, clipper::Coord_grid(g0.u(), v, w));
+         for (int i = 0; i < n[0]; i++, ix.next_u()) {
+            const float d = xmap[ix];
+            section[idx++] = d;
+            sum += d;
+            sum_sq += static_cast<double>(d) * d;
+            if (first) { d_min = d; d_max = d; first = false; }
+            if (d < d_min) d_min = d;
+            if (d > d_max) d_max = d;
+         }
+      }
+      f.write(reinterpret_cast<const char *>(section.data()), section.size() * sizeof(float));
+   }
+
+   const double n_points = static_cast<double>(n[0]) * n[1] * n[2];
+   const double mean = sum / n_points;
+   double variance = sum_sq / n_points - mean * mean;
+   if (variance < 0.0) variance = 0.0;
+   set_float(19, d_min); set_float(20, d_max); set_float(21, mean); // DMIN, DMAX, DMEAN
+   set_float(54, std::sqrt(variance));                 // RMS
+   f.seekp(0);
+   f.write(header.data(), header.size());
+   return f.good() ? 1 : 0;
+}
+
+// The box is from the first grid point to one past the last, as the cell is 0 to 1.
+void
+coot::molecule_t::set_map_data_range(const clipper::Grid_range &gr, const clipper::Grid_sampling &gs) {
+
+   const clipper::Coord_grid &g0 = gr.min();
+   const clipper::Coord_grid &g1 = gr.max();
+   if (gs.nu() <= 0 || gs.nv() <= 0 || gs.nw() <= 0) return;
+   map_data_box_min = clipper::Coord_frac(double(g0.u()) / gs.nu(), double(g0.v()) / gs.nv(), double(g0.w()) / gs.nw());
+   map_data_box_max = clipper::Coord_frac(double(g1.u() + 1) / gs.nu(), double(g1.v() + 1) / gs.nv(), double(g1.w() + 1) / gs.nw());
+   map_data_box_is_set = true;
+}
+
+std::pair<bool, clipper::Grid_range>
+coot::molecule_t::get_map_data_range() const {
+
+   if (! map_data_box_is_set || xmap.is_null())
+      return std::pair<bool, clipper::Grid_range>(false, clipper::Grid_range());
+   const clipper::Grid_sampling &gs = xmap.grid_sampling();
+   clipper::Coord_grid g0(std::lround(map_data_box_min.u() * gs.nu()),
+                          std::lround(map_data_box_min.v() * gs.nv()),
+                          std::lround(map_data_box_min.w() * gs.nw()));
+   clipper::Coord_grid g1(std::lround(map_data_box_max.u() * gs.nu()) - 1,
+                          std::lround(map_data_box_max.v() * gs.nv()) - 1,
+                          std::lround(map_data_box_max.w() * gs.nw()) - 1);
+   return std::pair<bool, clipper::Grid_range>(true, clipper::Grid_range(g0, g1));
+}
+
 int
 coot::molecule_t::write_map(const std::string &file_name) const {
 
    int status = 0;
+
+   if (! xmap.is_null() && map_data_box_is_set && is_EM_map()) {
+      const clipper::Grid_range data_range = get_map_data_range().second;
+      const clipper::Grid_sampling &gs = xmap.grid_sampling();
+      const clipper::Grid_range cell_from_0(clipper::Coord_grid(0, 0, 0),
+                                            clipper::Coord_grid(gs.nu() - 1, gs.nv() - 1, gs.nw() - 1));
+      if (! (data_range.min() == cell_from_0.min() && data_range.max() == cell_from_0.max()))
+         return write_ccp4_map_over_range(xmap, data_range, file_name);
+   }
 
    if (! xmap.is_null()) {
       clipper::CCP4MAPfile mapout;
@@ -146,10 +264,11 @@ coot::molecule_t::update_map_triangles_using_thread_pool(float radius, coot::Car
                                                               int iream_start, int n_reams,
                                                               bool is_em_map,
                                                               std::vector<coot::density_contour_triangles_container_t> *draw_vector_sets_p,
-                                                              std::atomic<unsigned int> &done_count_for_threads) {
+                                                              std::atomic<unsigned int> &done_count_for_threads,
+                                                              const std::pair<clipper::Coord_frac, clipper::Coord_frac> *em_data_box_p) {
 
       gensurf_and_add_vecs_threaded_workpackage(xmap_p, contour_level, dy_radius, centre, isample_step, iream_start, n_reams,
-                                                is_em_map, draw_vector_sets_p);
+                                                is_em_map, draw_vector_sets_p, em_data_box_p);
       done_count_for_threads++;
    };
 
@@ -159,6 +278,9 @@ coot::molecule_t::update_map_triangles_using_thread_pool(float radius, coot::Car
       if (is_em_map_cached_state() == 1) {
          is_em_map = true;
       }
+      // the box that the map file's data covered, for the EM keep rule
+      const std::pair<clipper::Coord_frac, clipper::Coord_frac> em_data_box(map_data_box_min, map_data_box_max);
+      const std::pair<clipper::Coord_frac, clipper::Coord_frac> *em_data_box_p = map_data_box_is_set ? &em_data_box : nullptr;
 
       int isample_step = 1;
       clear_draw_vecs();
@@ -169,7 +291,7 @@ coot::molecule_t::update_map_triangles_using_thread_pool(float radius, coot::Car
          thread_pool_p->push(local_gensurf_and_add_vecs_threaded_workpackage,
                              &xmap, contour_level, radius, centre,
                              isample_step, ii, n_reams, is_em_map,
-                             &draw_vector_sets, std::ref(done_count_for_threads));
+                             &draw_vector_sets, std::ref(done_count_for_threads), em_data_box_p);
       }
       while (done_count_for_threads < static_cast<unsigned int>(n_reams))
          std::this_thread::sleep_for(std::chrono::microseconds(3));
@@ -181,7 +303,7 @@ coot::molecule_t::update_map_triangles_using_thread_pool(float radius, coot::Car
             thread_pool_p->push(local_gensurf_and_add_vecs_threaded_workpackage,
                                 &xmap, -contour_level, radius, centre,
                                 isample_step, ii, n_reams, is_em_map,
-                                &draw_diff_map_vector_sets, std::ref(done_count_for_threads));
+                                &draw_diff_map_vector_sets, std::ref(done_count_for_threads), em_data_box_p);
          }
          while (done_count_for_threads < static_cast<unsigned int>(n_reams))
             std::this_thread::sleep_for(std::chrono::microseconds(3));
@@ -209,6 +331,9 @@ coot::molecule_t::update_map_triangles(float radius, coot::Cartesian centre, flo
    if (is_em_map_cached_state() == 1) {
       is_em_map = true;
    }
+   // the box that the map file's data covered, for the EM keep rule
+   const std::pair<clipper::Coord_frac, clipper::Coord_frac> em_data_box(map_data_box_min, map_data_box_max);
+   const std::pair<clipper::Coord_frac, clipper::Coord_frac> *em_data_box_p = map_data_box_is_set ? &em_data_box : nullptr;
 
 
    // 20221008-PE this block were statics in the graphics_info_t (the molecules container)
@@ -270,7 +395,7 @@ coot::molecule_t::update_map_triangles(float radius, coot::Cartesian centre, flo
          threads.push_back(std::thread(gensurf_and_add_vecs_threaded_workpackage,
                                        &xmap, contour_level, dy_radius, centre,
                                        isample_step, ii, n_reams, is_em_map,
-                                       &draw_vector_sets));
+                                       &draw_vector_sets, em_data_box_p));
       }
       for (int ii=0; ii<n_reams; ii++)
          threads[ii].join();
@@ -282,7 +407,7 @@ coot::molecule_t::update_map_triangles(float radius, coot::Cartesian centre, flo
             threads.push_back(std::thread(gensurf_and_add_vecs_threaded_workpackage,
                                           &xmap, -contour_level, dy_radius, centre,
                                           isample_step, ii, n_reams, is_em_map,
-                                          &draw_diff_map_vector_sets));
+                                          &draw_diff_map_vector_sets, em_data_box_p));
          }
          for (int ii=0; ii<n_reams; ii++)
             threads[ii].join();
@@ -325,10 +450,15 @@ void gensurf_and_add_vecs_threaded_workpackage(const clipper::Xmap<float> *xmap_
                                                int isample_step,
                                                int iream_start, int n_reams,
                                                bool is_em_map,
-                                               std::vector<coot::density_contour_triangles_container_t> *draw_vector_sets_p) {
+                                               std::vector<coot::density_contour_triangles_container_t> *draw_vector_sets_p,
+                                               const std::pair<clipper::Coord_frac, clipper::Coord_frac> *em_data_box_p) {
 
    try {
       CIsoSurface<float> my_isosurface;
+      if (is_em_map && em_data_box_p) {
+         // Keep the triangles inside the map's data, not the cell from 0
+         my_isosurface.set_em_data_frac_range(em_data_box_p->first, em_data_box_p->second);
+      }
 
       bool use_vertex_gradients_for_map_normals_flag = false; // give user control
       coot::density_contour_triangles_container_t tri_con =

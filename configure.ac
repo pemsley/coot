@@ -75,6 +75,17 @@ AX_OPENMP
 dnl thanks John Bollinger
 AC_SUBST([OPENMP_CFLAGS])
 AC_SUBST([OPENMP_CXXFLAGS])
+dnl on msys2 clangl ibtool does not reliably pass -fopenmp to the link of a shared library,
+dnl so find the runtime by name: libomp (clang), libgomp (gcc), libiomp5 (icc).
+save_LIBS="$LIBS"
+OPENMP_LIBS=
+AC_SEARCH_LIBS([omp_set_num_threads], [omp gomp iomp5], [
+   if test "x$ac_cv_search_omp_set_num_threads" != "xnone required"; then
+      OPENMP_LIBS="$ac_cv_search_omp_set_num_threads"
+   fi], [])
+LIBS="$save_LIBS"
+AC_SUBST([OPENMP_LIBS])
+
 
 # Note to self: must make these compulsory - not optional
 #
@@ -532,6 +543,7 @@ else
         for d in lib64 lib ; do
             if test -f "$with_gemmi/$d/libgemmi_cpp.so" || \
                test -f "$with_gemmi/$d/libgemmi_cpp.a" || \
+               test -f "$with_gemmi/$d/libgemmi_cpp.dll.a" || \
                test -f "$with_gemmi/$d/libgemmi_cpp.dylib" ; then
                 gemmi_libdir="$with_gemmi/$d"
                 break
@@ -778,6 +790,7 @@ src/Makefile
 src/coot
 src/coot-relocatable-binaries
 ui/Makefile
+mcp/Makefile
 ])
 AC_OUTPUT
 
