@@ -367,6 +367,10 @@ coot::reduce::add_riding_hydrogens(double bl_aliph,
       }
    }
 
+   // The amide flips first: they move heavy atoms, so they are the biggest change
+   // to the network that the His and the hydroxyls are then chosen against.
+   find_best_amide_flips(imol);
+
    // Now, which N has the H on the HISs?
    model_p = mol->GetModel(imod);
    if (model_p) {
@@ -1406,10 +1410,12 @@ coot::reduce::add_aromatic_hydrogen(const std::string &H_at_name,
 void
 coot::reduce::find_best_his_protonation_orientation(mmdb::Residue *residue_p, int imol_enc, double bl_NH) {
 
-   // Put the H on the ND1 then on the NE2 - see which gives the best
-   // score - choose that.
-   //
-   // Do orientation hypotheses later - maybe.
+   // The imidazole ring has two things to choose and they have to be chosen
+   // together: which nitrogen carries the hydrogen, and whether the ring is the
+   // right way round. ND1/CD2 and CE1/NE2 scatter alike, so the density does not
+   // say which is which, and the ring as deposited is sometimes 180 degrees out.
+   // Both are the same molecule, so neither arrangement has a base score: the
+   // four states are scored and the best is taken.
 
    if (! geom_p) {
       std::cout << "WARNING:: in find_best_his_protonation_orientation(): No geometry" << std::endl;
@@ -1425,53 +1431,137 @@ coot::reduce::find_best_his_protonation_orientation(mmdb::Residue *residue_p, in
    // again - so that the scoring never sees two hypotheses at once.
    // Returns -1e100 if this alt conf has no imidazole for the H to go on.
    //
+   // @return the score at the two dot densities - as for the amide flip, a ring
+   // flip is only made when the decision is the same at both, so that a
+   // difference of a dot or two does not turn the ring round.
    auto score_hypothesis = [&] (const std::string &H_name,
                                 const std::string &at_name_1,
                                 const std::string &at_name_2,
                                 const std::string &at_name_3,
                                 const std::string &alt_conf) {
+                              std::pair<double, double> no_ring(-1e100, -1e100);
                               mmdb::Atom *at = add_his_ring_H(H_name, at_name_1, at_name_2, at_name_3,
                                                               bl_NH, alt_conf, residue_p);
-                              if (! at) return -1e100;
+                              if (! at) return no_ring;
                               mol->FinishStructEdit();
                               atom_overlaps_container_t ao(residue_p, neighbs, mol, imol_enc, geom_p, 0.5);
-                              double s = ao.contact_dots_for_ligand(0.7).score();
+                              std::pair<double, double> s(ao.contact_dots_for_ligand(0.7).score(),
+                                                          ao.contact_dots_for_ligand(1.5).score());
                               delete at;
                               mol->FinishStructEdit();
                               return s;
                            };
+
+   // the ring atoms that change places in a flip (CG is on the axis, and the ring
+   // NH is placed from the ring atoms after the flip, so neither is in here)
+   auto ring_flip_atoms = [&] (const std::string &alt_conf, bool *is_own_p) {
+                             std::vector<mmdb::Atom *> v;
+                             const char *names[] = { " ND1", " CD2", " CE1", " NE2", " HD2", " HE1" };
+                             for (unsigned int i=0; i<6; i++) {
+                                mmdb::Atom *at = get_atom_for_alt_conf(residue_p, names[i], alt_conf, is_own_p);
+                                if (at) v.push_back(at);
+                             }
+                             return v;
+                          };
 
    // Each alt conf gets its own decision, and the chosen hydrogens are not put
    // back until every alt conf has been scored - otherwise one alt conf is
    // scored against another alt conf's hypothesis, and (worse) the hydrogen of
    // an alt conf that was scored earlier is left in place alongside the new one.
    //
+   // the better of the two protonations of the ring as it currently stands, at
+   // both dot densities, and which of them it was
+   auto best_protonation = [&] (const std::string &alt_conf, bool *h_on_ne2_p) {
+                              std::pair<double, double> s_ne2 =
+                                 score_hypothesis(" HE2", " CE1", " NE2", " CD2", alt_conf);
+                              std::pair<double, double> s_nd1 =
+                                 score_hypothesis(" HD1", " CG ", " ND1", " CE1", alt_conf);
+                              // Ties go to NE2, and that is the whole of the
+                              // tautomer preference: Ne2-H is the favoured neutral
+                              // tautomer of free histidine, so it is the answer when
+                              // the hydrogen-bond network has no opinion - and on 23
+                              // histidines of 6 structures the network has no opinion
+                              // 9 times, scoring the two arrangements exactly equal
+                              // because neither ring N-H reaches anything to make a
+                              // dot against. A bonus added to the NE2 score was tried
+                              // instead and swept from 0 to 10 dot units; everything
+                              // from 0.5 to 2.0 does this and no more, and above that
+                              // it starts overriding real margins. So there is no
+                              // number here, which leaves the hydrogen-state
+                              // optimisation with no tunable parameter at all.
+                              *h_on_ne2_p = ! (s_nd1.first > s_ne2.first);
+                              if (*h_on_ne2_p) return s_ne2;
+                              return s_nd1;
+                           };
+
    std::vector<std::string> alt_confs = util::get_residue_alt_confs(residue_p);
-   std::vector<std::pair<std::string, bool> > winners; // alt conf, H goes on NE2
+   std::vector<state_change_t> ring_flips;
+
+   // alt conf, H goes on NE2, ring is flipped
+   std::vector<std::pair<std::string, std::pair<bool, bool> > > winners;
 
    for (unsigned int i=0; i<alt_confs.size(); i++) {
       const std::string &alt_conf = alt_confs[i];
-      double s_ne2 = score_hypothesis(" HE2", " CE1", "NE2", " CD2", alt_conf);
-      double s_nd1 = score_hypothesis(" HD1", " CG ", "ND1", " CE1", alt_conf);
-      if (s_ne2 < -1e99 && s_nd1 < -1e99) continue; // not this alt conf's ring
-      if (false)
-         std::cout << "DEBUG:: HIS protonation scores: (bigger is better) "
-                   << residue_spec_t(residue_p)
-                   << " alt conf \"" << alt_conf << "\""
-                   << " NE2: "
-                   << std::right << std::setprecision(1) << std::fixed << s_ne2
-                   << " vs ND1: "
-                   << std::right << std::setprecision(1) << std::fixed << s_nd1 << std::endl;
-      winners.push_back(std::pair<std::string, bool>(alt_conf, s_ne2 > s_nd1));
+
+      bool h_on_ne2 = false;
+      std::pair<double, double> s_as_deposited = best_protonation(alt_conf, &h_on_ne2);
+      if (s_as_deposited.first < -1e99) continue; // not this alt conf's ring
+
+      // and now with the ring turned round. An alt conf whose ring atoms are all
+      // on the blank alt conf shares them with every conformer, so it is not the
+      // one to turn them: that was done on the blank alt conf's pass.
+      bool is_own = false;
+      std::vector<mmdb::Atom *> flip_atoms = ring_flip_atoms(alt_conf, &is_own);
+      mmdb::Atom *at_cb = get_atom_for_alt_conf(residue_p, " CB ", alt_conf, 0);
+      mmdb::Atom *at_cg = get_atom_for_alt_conf(residue_p, " CG ", alt_conf, 0);
+
+      bool flip_the_ring = false;
+      bool h_on_ne2_flipped = false;
+      if (is_own && at_cb && at_cg && flip_atoms.size() == 6) {
+         rotate_terminal_atoms_180(at_cb, at_cg, flip_atoms);
+         std::pair<double, double> s_flipped = best_protonation(alt_conf, &h_on_ne2_flipped);
+         rotate_terminal_atoms_180(at_cb, at_cg, flip_atoms); // and back: see below
+         flip_the_ring = (s_flipped.first  > s_as_deposited.first &&
+                          s_flipped.second > s_as_deposited.second);
+         if (flip_the_ring)
+            ring_flips.push_back(state_change_t(residue_p, alt_conf, "His ring flip",
+                                                s_as_deposited.first, s_flipped.first));
+      }
+
+      bool chosen_ne2 = flip_the_ring ? h_on_ne2_flipped : h_on_ne2;
+      winners.push_back(std::make_pair(alt_conf,
+                                       std::make_pair(chosen_ne2, flip_the_ring)));
    }
 
+   // The ring is put back before scoring the next alt conf, and the winning state
+   // is applied only once every alt conf has been decided - for the same reason
+   // that the hydrogens are: no alt conf is scored against another's hypothesis.
    for (unsigned int i=0; i<winners.size(); i++) {
-      if (winners[i].second)
-         add_his_ring_H(" HE2", " CE1", "NE2", " CD2", bl_NH, winners[i].first, residue_p);
+      const std::string &alt_conf = winners[i].first;
+      if (winners[i].second.second) {
+         bool is_own = false;
+         std::vector<mmdb::Atom *> flip_atoms = ring_flip_atoms(alt_conf, &is_own);
+         mmdb::Atom *at_cb = get_atom_for_alt_conf(residue_p, " CB ", alt_conf, 0);
+         mmdb::Atom *at_cg = get_atom_for_alt_conf(residue_p, " CG ", alt_conf, 0);
+         if (at_cb && at_cg && flip_atoms.size() == 6)
+            rotate_terminal_atoms_180(at_cb, at_cg, flip_atoms);
+      }
+      if (winners[i].second.first)
+         add_his_ring_H(" HE2", " CE1", " NE2", " CD2", bl_NH, alt_conf, residue_p);
       else
-         add_his_ring_H(" HD1", " CG ", "ND1", " CE1", bl_NH, winners[i].first, residue_p);
+         add_his_ring_H(" HD1", " CG ", " ND1", " CE1", bl_NH, alt_conf, residue_p);
    }
    mol->FinishStructEdit();
+
+   for (unsigned int i=0; i<ring_flips.size(); i++) {
+      state_changes.push_back(ring_flips[i]);
+      const state_change_t &sc = ring_flips[i];
+      std::cout << "INFO:: reduce(): " << sc.what << " " << sc.residue;
+      if (! sc.alt_conf.empty())
+         std::cout << " alt conf \"" << sc.alt_conf << "\"";
+      std::cout << " score " << std::setprecision(1) << std::fixed << sc.score_before
+                << " -> " << std::setprecision(1) << std::fixed << sc.score_after << std::endl;
+   }
 }
 
 void
@@ -1512,6 +1602,158 @@ coot::reduce::switch_his_protonation(mmdb::Residue *residue_p,
             current_H_atom->SetCoordinates(pos.x(), pos.y(), pos.z(), 1.0, bf);
          }
       }
+   }
+}
+
+// The atoms keep their names, so their donor/acceptor typing travels with them.
+// The axis passes through both axis atoms, so every distance from either of them
+// is preserved - which is every bonded and 1-3 distance that the residue has to
+// the moving atoms.
+//
+void
+coot::reduce::rotate_terminal_atoms_180(mmdb::Atom *axis_at_1, mmdb::Atom *axis_at_2,
+                                        const std::vector<mmdb::Atom *> &moving_atoms) const {
+
+   if (! axis_at_1) return;
+   if (! axis_at_2) return;
+
+   clipper::Coord_orth origin_shift = co(axis_at_2);
+   clipper::Coord_orth direction = origin_shift - co(axis_at_1);
+
+   for (unsigned int i=0; i<moving_atoms.size(); i++) {
+      mmdb::Atom *at = moving_atoms[i];
+      if (! at) continue;
+      clipper::Coord_orth pos = util::rotate_around_vector(direction, co(at), origin_shift, M_PI);
+      at->x = pos.x();
+      at->y = pos.y();
+      at->z = pos.z();
+   }
+}
+
+// Asn and Gln: the amide O and N scatter alike, so the density does not say
+// which is which and the deposited assignment is often the wrong way round.
+// Both arrangements are the same molecule, so neither has a base score and the
+// decision is made entirely by the hydrogen-bond network.
+//
+void
+coot::reduce::find_best_amide_flip(mmdb::Residue *residue_p, int imol_enc) {
+
+   if (! geom_p) return;
+   if (! residue_p) return;
+
+   std::string res_name = residue_p->GetResName();
+   std::string axis_name_1, axis_name_2, o_name, n_name, h_name_1, h_name_2;
+   if (res_name == "ASN") {
+      axis_name_1 = " CB "; axis_name_2 = " CG "; o_name = " OD1"; n_name = " ND2";
+      h_name_1 = "HD21"; h_name_2 = "HD22";
+   }
+   if (res_name == "GLN") {
+      axis_name_1 = " CG "; axis_name_2 = " CD "; o_name = " OE1"; n_name = " NE2";
+      h_name_1 = "HE21"; h_name_2 = "HE22";
+   }
+   if (axis_name_1.empty()) return;
+
+   std::vector<mmdb::Residue *> neighbs = residues_near_residue(residue_p, mol, 5);
+
+   std::vector<std::string> alt_confs = util::get_residue_alt_confs(residue_p);
+   for (unsigned int i_alt=0; i_alt<alt_confs.size(); i_alt++) {
+      const std::string &alt_conf = alt_confs[i_alt];
+
+      // is_own is set by the moving atoms only: the axis atoms can be on the
+      // blank alt conf while the amide itself is split. If no moving atom
+      // carries this alt conf then the amide is common to every conformer and
+      // the blank alt conf's pass has it.
+      bool is_own = false;
+      mmdb::Atom *at_axis_1 = get_atom_for_alt_conf(residue_p, axis_name_1, alt_conf, 0);
+      mmdb::Atom *at_axis_2 = get_atom_for_alt_conf(residue_p, axis_name_2, alt_conf, 0);
+      mmdb::Atom *at_o     = get_atom_for_alt_conf(residue_p, o_name,   alt_conf, &is_own);
+      mmdb::Atom *at_n     = get_atom_for_alt_conf(residue_p, n_name,   alt_conf, &is_own);
+      mmdb::Atom *at_h_1   = get_atom_for_alt_conf(residue_p, h_name_1, alt_conf, &is_own);
+      mmdb::Atom *at_h_2   = get_atom_for_alt_conf(residue_p, h_name_2, alt_conf, &is_own);
+
+      if (! at_axis_1) continue;
+      if (! at_axis_2) continue;
+      if (! at_o) continue;
+      if (! at_n) continue;
+      if (! is_own) continue;
+
+      std::vector<mmdb::Atom *> moving_atoms;
+      moving_atoms.push_back(at_o);
+      moving_atoms.push_back(at_n);
+      if (at_h_1) moving_atoms.push_back(at_h_1);
+      if (at_h_2) moving_atoms.push_back(at_h_2);
+
+      // 4 atoms move, so score the whole residue rather than one atom at a time:
+      // contact_dots_for_ligand() takes only central-residue to neighbour-residue
+      // contacts, so the atoms that do not move contribute the same to both
+      // arrangements. The container is built once - the rotation changes no atom's
+      // donor/acceptor typing and no distance that the container holds.
+      atom_overlaps_container_t ao(residue_p, neighbs, mol, imol_enc, geom_p, 0.5);
+
+      auto score = [&] (double dot_density) {
+                      return ao.contact_dots_for_ligand(dot_density).score();
+                   };
+
+      // A flip moves the amide oxygen and nitrogen, so an unnecessary one is a
+      // nasty surprise rather than a detail. Score each arrangement at two dot
+      // densities and flip only if both agree: a difference made of one or two
+      // dots is an artefact of where the sampling sphere's points happen to fall,
+      // and a flip decided by one is not reproducible. Measured on 84 amides of 6
+      // structures, 10 decisions are not stable over a 3-fold range of density,
+      // and every flip that this rejects on tutorial-modern is one that
+      // molprobity.reduce also keeps.
+      double s_as_deposited      = score(0.7);
+      double s_as_deposited_fine = score(1.5);
+      rotate_terminal_atoms_180(at_axis_1, at_axis_2, moving_atoms);
+      double s_flipped      = score(0.7);
+      double s_flipped_fine = score(1.5);
+
+      if (s_flipped > s_as_deposited && s_flipped_fine > s_as_deposited_fine) {
+         state_changes.push_back(state_change_t(residue_p, alt_conf, "amide flip",
+                                                s_as_deposited, s_flipped));
+      } else {
+         rotate_terminal_atoms_180(at_axis_1, at_axis_2, moving_atoms); // put it back
+      }
+   }
+}
+
+void
+coot::reduce::find_best_amide_flips(int imol_enc) {
+
+   if (! geom_p) {
+      std::cout << "WARNING:: in find_best_amide_flips(): No geometry" << std::endl;
+      return;
+   }
+
+   int imod = 1;
+   mmdb::Model *model_p = mol->GetModel(imod);
+   if (! model_p) return;
+
+   int n_chains = model_p->GetNumberOfChains();
+   for (int ichain=0; ichain<n_chains; ichain++) {
+      mmdb::Chain *chain_p = model_p->GetChain(ichain);
+      if (! chain_p) continue;
+      int nres = chain_p->GetNumberOfResidues();
+      for (int ires=0; ires<nres; ires++) {
+         mmdb::Residue *residue_p = chain_p->GetResidue(ires);
+         if (! residue_p) continue;
+         std::string res_name = residue_p->GetResName();
+         if (res_name == "ASN" || res_name == "GLN")
+            find_best_amide_flip(residue_p, imol_enc);
+      }
+   }
+
+   // A flip moves the amide O and N, so say so - it is a change to the model and
+   // not a hydrogen placement. get_state_changes() has them for a caller that
+   // wants to do something better than printing.
+   for (unsigned int i=0; i<state_changes.size(); i++) {
+      const state_change_t &sc = state_changes[i];
+      if (sc.what != "amide flip") continue;
+      std::cout << "INFO:: reduce(): " << sc.what << " " << sc.residue;
+      if (! sc.alt_conf.empty())
+         std::cout << " alt conf \"" << sc.alt_conf << "\"";
+      std::cout << " score " << std::setprecision(1) << std::fixed << sc.score_before
+                << " -> " << std::setprecision(1) << std::fixed << sc.score_after << std::endl;
    }
 }
 
@@ -2099,10 +2341,91 @@ coot::reduce::is_planar_centre(mmdb::Atom *at, mmdb::Residue *residue_p) const {
    return status;
 }
 
+std::vector<mmdb::Atom *>
+coot::reduce::donor_hydrogens(mmdb::Residue *residue_p,
+                              const std::vector<mmdb::Residue *> &neighbs) const {
+
+   std::vector<mmdb::Atom *> v;
+   std::vector<mmdb::Residue *> residues = neighbs;
+   residues.push_back(residue_p);
+
+   for (unsigned int ir=0; ir<residues.size(); ir++) {
+      mmdb::Residue *r = residues[ir];
+      if (! r) continue;
+      mmdb::Atom **residue_atoms = 0;
+      int n_residue_atoms = 0;
+      r->GetAtomTable(residue_atoms, n_residue_atoms);
+      for (int iat=0; iat<n_residue_atoms; iat++) {
+         mmdb::Atom *at = residue_atoms[iat];
+         if (at->isTer()) continue;
+         if (std::string(at->element) != " H") continue;
+         // the heavy atom that this hydrogen hangs off
+         mmdb::Atom *parent = 0;
+         double best_d_sqrd = 1.25 * 1.25;
+         for (int jat=0; jat<n_residue_atoms; jat++) {
+            mmdb::Atom *at_2 = residue_atoms[jat];
+            if (at_2->isTer()) continue;
+            if (std::string(at_2->element) == " H") continue;
+            double d_sqrd = (co(at) - co(at_2)).lengthsq();
+            if (d_sqrd < best_d_sqrd) {
+               best_d_sqrd = d_sqrd;
+               parent = at_2;
+            }
+         }
+         if (parent) {
+            std::string ele(parent->element);
+            if (ele == " N" || ele == " O")
+               v.push_back(at);
+         }
+      }
+   }
+   return v;
+}
+
+// A hydrogen attached to a N or an O cannot share space with another such
+// hydrogen: two hydroxyls that both donate to each other is not a structure
+// that exists.  The contact-dot score barely notices - a pair of them 1.2A
+// apart raises no clash spikes at all and costs about one dot-unit, against
+// the forty or so that each of the two impossible hydrogen bonds is paid - so
+// the shortfall is made up here rather than in atom_overlaps, which the rest
+// of Coot's validation shares.
+//
+double
+coot::reduce::donor_H_repulsion(mmdb::Atom *H_at,
+                                const std::vector<mmdb::Atom *> &donor_Hs) const {
+
+   // Not called at the moment (2026-12-16).  This stood in for the contact-dot
+   // score's under-reporting of a deep H...H overlap, and that is now fixed at
+   // source: atom-overlaps.cc ranks each surface point's contenders by the
+   // actual overlap, so a clashing hydrogen's parent heavy atom no longer takes
+   // the deepest dots.  With that in place, sweeping the weight between 0 and 50
+   // left all six test structures identical on both undesirable-contact ladders,
+   // and 0 gained two hydrogen bonds on 1a0q.
+   //
+   // The one number that this adds.  A hydrogen bond is worth about 40 dots in
+   // this scoring and the failure mode is a spurious extra one, so the penalty
+   // at full overlap has to be of that order to cancel it.
+   const double weight = 50.0;
+   const double d_max = 2.0; // H...H below this is not a real arrangement
+
+   double p = 0.0;
+   clipper::Coord_orth pos = co(H_at);
+   for (unsigned int i=0; i<donor_Hs.size(); i++) {
+      mmdb::Atom *at = donor_Hs[i];
+      if (at == H_at) continue;
+      if (at->residue == H_at->residue) continue;
+      double d_sqrd = (pos - co(at)).lengthsq();
+      if (d_sqrd >= d_max * d_max) continue;
+      p += weight * (d_max - sqrt(d_sqrd)) / d_max;
+   }
+   return p;
+}
+
 bool
 coot::reduce::spin_search_hydroxyl(const atom_with_attached_Hs &awaH,
                                    const std::vector<mmdb::Residue *> &neighbs,
-                                   int imol_enc) {
+                                   int imol_enc,
+                                   const std::vector<double> &base_angles) {
 
    bool moved = false;
    if (awaH.hydrogens.size() != 1) return false;
@@ -2136,11 +2459,19 @@ coot::reduce::spin_search_hydroxyl(const atom_with_attached_Hs &awaH,
    //
    // Comparisons are "strictly better", so that ties go to the first-tested/ideal position.
    const std::vector<double> offsets = { 0.0, -5.0, 5.0, -10.0, 10.0 };
+
+   // all of the staggered (or in-plane) positions, unless the caller has
+   // already chosen one of them - which is what joint_spin_search_hydroxyls()
+   // does for a clique of more than one hydroxyl.
+   std::vector<double> bases = base_angles;
+   if (bases.empty())
+      for (unsigned int i_fold=0; i_fold<awaH.n_fold; i_fold++)
+         bases.push_back(360.0 * static_cast<double>(i_fold) / static_cast<double>(awaH.n_fold));
+
    double best_score = -1e100;
    clipper::Coord_orth best_pos = current_pos;
    bool first = true;
-   for (unsigned int i_fold=0; i_fold<awaH.n_fold; i_fold++) {
-      double base_angle = 360.0 * static_cast<double>(i_fold) / static_cast<double>(awaH.n_fold);
+   for (const double &base_angle : bases) {
       for (const double &offset : offsets) {
          clipper::Coord_orth pos;
          double s = score_at_angle(base_angle + offset, &pos);
@@ -2156,6 +2487,87 @@ coot::reduce::spin_search_hydroxyl(const atom_with_attached_Hs &awaH,
    if ((best_pos - current_pos).lengthsq() > 0.0001)
       moved = true;
    return moved;
+}
+
+void
+coot::reduce::joint_spin_search_hydroxyls(const std::vector<const atom_with_attached_Hs *> &xHs,
+                                          const std::vector<std::vector<mmdb::Residue *> > &neighbs_vec,
+                                          int imol_enc,
+                                          std::vector<double> *base_angles_p) {
+
+   // Hydroxyls close enough to hydrogen bond to each other cannot be placed one
+   // at a time.  For a pair of them 2.6A apart, each one's best answer given the
+   // other is to point at the other, so both donating is a local optimum, and
+   // going round again does not escape it - the second pass finds each one
+   // already at its own best.  So choose the staggered (or in-plane) position of
+   // all of the clique's hydroxyls together, by enumeration.  The cliques have
+   // at most a handful of hydroxyls, so this is cheap; the small offsets around
+   // the chosen position are a local matter, left to spin_search_hydroxyl().
+
+   base_angles_p->clear();
+   unsigned int n = xHs.size();
+
+   std::vector<atom_overlaps_container_t *> aos(n, nullptr);
+   std::vector<clipper::Coord_orth> origin_shifts(n), directions(n);
+   std::vector<mmdb::Atom *> H_ats(n);
+
+   unsigned long n_combinations = 1;
+   for (unsigned int i=0; i<n; i++)
+      n_combinations *= xHs[i]->n_fold;
+   if (n_combinations > 2048) return; // pathological - leave it to the caller
+
+   for (unsigned int i=0; i<n; i++) {
+      const atom_with_attached_Hs &awaH = *xHs[i];
+      H_ats[i] = awaH.hydrogens[0];
+      origin_shifts[i] = co(awaH.at);
+      directions[i] = origin_shifts[i] - co(awaH.axis_atom);
+      // the other members are in here too - their positions are read as they move
+      aos[i] = new atom_overlaps_container_t(awaH.at->residue, neighbs_vec[i], mol,
+                                             imol_enc, geom_p, 0.5);
+   }
+
+   auto angle_for = [&] (unsigned int i, unsigned int i_fold) {
+      return 360.0 * static_cast<double>(i_fold) / static_cast<double>(xHs[i]->n_fold);
+   };
+
+   auto set_H = [&] (unsigned int i, unsigned int i_fold) {
+      double angle = clipper::Util::d2rad(angle_for(i, i_fold));
+      clipper::Coord_orth pos = util::rotate_around_vector(directions[i], xHs[i]->H_ideal_pos,
+                                                           origin_shifts[i], angle);
+      H_ats[i]->x = pos.x(); H_ats[i]->y = pos.y(); H_ats[i]->z = pos.z();
+   };
+
+   // The score of a combination is the sum of the members' scores, so a contact
+   // between two members is counted from both sides.  That is what is wanted
+   // here: those are the contacts that the joint choice exists to resolve.
+   std::vector<unsigned int> idx(n, 0);
+   std::vector<unsigned int> best_idx(n, 0);
+   double best_score = -1e100;
+   bool first = true;
+   while (true) {
+      for (unsigned int i=0; i<n; i++) set_H(i, idx[i]);
+      double s = 0.0;
+      for (unsigned int i=0; i<n; i++)
+         s += aos[i]->contact_dots_for_ligand(0.7, H_ats[i]).score();
+      if (first || s > best_score) {
+         best_score = s;
+         best_idx = idx;
+         first = false;
+      }
+      unsigned int i = 0;              // odometer over the combinations
+      for ( ; i<n; i++) {
+         idx[i]++;
+         if (idx[i] < xHs[i]->n_fold) break;
+         idx[i] = 0;
+      }
+      if (i == n) break;
+   }
+
+   for (unsigned int i=0; i<n; i++) {
+      set_H(i, best_idx[i]);
+      base_angles_p->push_back(angle_for(i, best_idx[i]));
+      delete aos[i];
+   }
 }
 
 void
@@ -2176,31 +2588,55 @@ coot::reduce::spin_search_hydroxyls(int imol_enc) {
             xHs.push_back(&awaH);
       if (xHs.empty()) continue;
 
-      // hydroxyls that are near each other may H-bond to each other, so
-      // optimize them in turn and then go round again (the second pass
-      // lets the first-optimized hydroxyls respond to the others).
-      unsigned int n_rounds = (xHs.size() > 1) ? 2 : 1;
-      for (unsigned int i_round=0; i_round<n_rounds; i_round++) {
-         bool any_moved = false;
-         for (const atom_with_attached_Hs *awaH_p : xHs) {
-            mmdb::Residue *residue_p = awaH_p->at->residue;
-            std::vector<mmdb::Residue *> neighbs;
-            auto it = neighb_map.find(residue_p);
-            if (it != neighb_map.end())
-               neighbs.assign(it->second.begin(), it->second.end());
-            bool moved = spin_search_hydroxyl(*awaH_p, neighbs, imol_enc);
-            if (moved) any_moved = true;
-         }
-         if (! any_moved) break; // nothing changed, no need to go round again
+      std::vector<std::vector<mmdb::Residue *> > neighbs_vec(xHs.size());
+      for (unsigned int i=0; i<xHs.size(); i++) {
+         auto it = neighb_map.find(xHs[i]->at->residue);
+         if (it != neighb_map.end())
+            neighbs_vec[i].assign(it->second.begin(), it->second.end());
+      }
+
+      // more than one hydroxyl: choose their positions together, then let each
+      // one take the best of the small offsets around the position chosen.
+      std::vector<double> base_angles;
+      if (xHs.size() > 1)
+         joint_spin_search_hydroxyls(xHs, neighbs_vec, imol_enc, &base_angles);
+
+      for (unsigned int i=0; i<xHs.size(); i++) {
+         std::vector<double> bases;
+         if (i < base_angles.size())
+            bases.push_back(base_angles[i]);
+         spin_search_hydroxyl(*xHs[i], neighbs_vec[i], imol_enc, bases);
       }
    }
+}
+
+// the root of i's set, flattening the path on the way - for cliquize()
+static unsigned int
+uf_root(std::vector<unsigned int> *parent_p, unsigned int i) {
+
+   std::vector<unsigned int> &parent = *parent_p;
+   while (parent[i] != i) {
+      parent[i] = parent[parent[i]];
+      i = parent[i];
+   }
+   return i;
 }
 
 void
 coot::reduce::atoms_with_spinnable_Hs::cliquize() {
 
+   // A clique is optimized as a unit, so it has to be a connected component:
+   // if A is close to B and B is close to C then all three belong together,
+   // even when A and C are far apart.  The previous version put each atom in
+   // the first clique that it was close to and never merged two cliques, so
+   // groups that are coupled by way of a third atom stayed apart, and which
+   // ones did depended on the order that the atoms came in.
+   //
+   // Atoms of the same residue are not joined to each other - the dictionary
+   // fixes their hydrogens relative to one another - but they can still end up
+   // in the same component through an atom of another residue.
+
    // maybe the cliques need to be split on alt conf
-   // std::map<std::string, std::vector<std::pair<hydrogen_t, mmdb::Atom *> > >::const_iterator it;
    std::map<std::string, std::vector<atom_with_attached_Hs> >::const_iterator it;
 
    if (false) {
@@ -2211,45 +2647,46 @@ coot::reduce::atoms_with_spinnable_Hs::cliquize() {
       }
    }
 
-   const double d_crit = 4.0;
+   std::vector<atom_with_attached_Hs> all;
+   for(it=typed_atoms.begin(); it!=typed_atoms.end(); ++it)
+      all.insert(all.end(), it->second.begin(), it->second.end());
 
-   // make this a member data item
-   //
+   const double d_crit = 4.0;
+   const double d_crit_sqrd = d_crit * d_crit;
+
+   std::vector<clipper::Coord_orth> positions(all.size());
+   std::vector<unsigned int> parent(all.size());
+   for (unsigned int i=0; i<all.size(); i++) {
+      positions[i] = co(all[i].at);
+      parent[i] = i;
+   }
+
    // maybe this loop is slow for big proteins
    // rethink using the results of SeekContacts()?
    //
-   // atoms in the same side-chain are not in the same clique
-   //
-   for(it=typed_atoms.begin(); it!=typed_atoms.end(); ++it) {
-      const std::vector<atom_with_attached_Hs> &atoms = it->second;
-      for (std::size_t iat=0; iat<atoms.size(); iat++) {
-         bool done = false;
-         clipper::Coord_orth at_pos = co(atoms[iat].at);
-         for (unsigned int icl=0; icl<cliques.size(); icl++) {
-            for (unsigned int j=0; j<cliques[icl].size(); j++) {
-               if (atoms[iat].at->residue != cliques[icl][j].at->residue) {
-                  clipper::Coord_orth pos = co(cliques[icl][j].at);
-                  clipper::Coord_orth diff(at_pos - pos);
-                  double dv_sqrd = diff.lengthsq();
-                  if (dv_sqrd < d_crit * d_crit) {
-                     cliques[icl].push_back(atoms[iat]);
-                     done = true;
-                     break;
-                  }
-               }
-            }
-            if (done)
-               break;
-         }
-         if (! done) {
-            // start a new clique;
-            std::vector<atom_with_attached_Hs> new_clique;
-            new_clique.push_back(atoms[iat]);
-            cliques.push_back(new_clique);
-         }
+   for (unsigned int i=0; i<all.size(); i++) {
+      for (unsigned int j=i+1; j<all.size(); j++) {
+         if (all[i].at->residue == all[j].at->residue) continue;
+         clipper::Coord_orth diff(positions[i] - positions[j]);
+         if (diff.lengthsq() > d_crit_sqrd) continue;
+         unsigned int root_i = uf_root(&parent, i);
+         unsigned int root_j = uf_root(&parent, j);
+         if (root_i != root_j) parent[root_i] = root_j;
       }
    }
+
+   std::map<unsigned int, std::vector<atom_with_attached_Hs> > components;
+   for (unsigned int i=0; i<all.size(); i++)
+      components[uf_root(&parent, i)].push_back(all[i]);
+
+   cliques.clear();
+   cliques.reserve(components.size());
+   std::map<unsigned int, std::vector<atom_with_attached_Hs> >::const_iterator it_c;
+   for (it_c=components.begin(); it_c!=components.end(); ++it_c)
+      cliques.push_back(it_c->second);
+
 }
+
 
 
 void

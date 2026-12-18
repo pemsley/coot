@@ -738,10 +738,7 @@ coot::protein_geometry::get_nbc_dist_v2(const std::string &energy_type_1,
                   r.second -= 0.38; // was 0.4
             }
             done_hb_shorten = true;
-	 } else {
-            if (it_1->second.hb_type == coot::HB_HYDROGEN)
-               r.second += 0.08; //  experimental
-         }
+	 }
 
          if (! done_hb_shorten) {
 	    if ((it_2->second.hb_type == coot::HB_DONOR ||
@@ -763,14 +760,20 @@ coot::protein_geometry::get_nbc_dist_v2(const std::string &energy_type_1,
                }
 	    } else {
 
+               // not a hydrogen bond, whichever atom is first
+               if (it_1->second.hb_type == coot::HB_HYDROGEN || it_2->second.hb_type == coot::HB_HYDROGEN)
+                  r.second += 0.01; //  experimental, was 0.08
+                                    //  2026-12-18-PE: I don't now recall what the experiment was.
+                                    //  Perhaps it was RNA or DNA base stacking?
+                                    //  For today's tautomer testing, this offset is not providing
+                                    //  value - so I am reducing it to 0.01.
+                                    //  I guess we will be back here in future.
+
                if (element_1 == H)
                   if (element_2 == H)
                      r.second = 2.48; // override 1.2 + 1.2 to match phenix/molprobity.
                                       // Amber radius is 1.48 for H-C(sp3) and H-arom
             }
-	 } else {
-            if (it_2->second.hb_type == coot::HB_HYDROGEN)
-               r.second += 0.08; //  experimental
 	 }
 
          r.first = true;

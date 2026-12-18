@@ -1004,8 +1004,13 @@ coot::restraints_container_t::make_non_bonded_contact_restraints_using_threads_n
       if (! at->isTer()) {
          std::string et = get_type_energy(imol, at, geom);
          energy_type_for_atom[i] = et;
-         if (H_parent_atom_is_donor(at))
+         if (H_parent_atom_is_donor(at)) {
             H_atom_parent_atom_is_donor_vec[i] = true;
+            // Acedrg gives every Hydrogen the type "H", which is not a hydrogen-bonding type. Use
+            // one that is, so that get_nbc_dist_v2() knows (c.f. protein_geometry::get_h_bond_type()).
+            if (et == "H")
+               energy_type_for_atom[i] = "HNH1";
+         }
          if (is_acceptor(et, geom))
             atom_is_acceptor_vec[i] = true;
       }
@@ -1187,8 +1192,11 @@ coot::restraints_container_t::make_non_bonded_contact_restraints_ng(int imol,
       mmdb::Atom *at = atom[i];
       std::string et = get_type_energy(imol, at, geom);
       energy_type_for_atom[i] = et;
-      if (H_parent_atom_is_donor(at))
+      if (H_parent_atom_is_donor(at)) {
          H_atom_parent_atom_is_donor_vec[i] = true;
+         if (et == "H")
+            energy_type_for_atom[i] = "HNH1"; // as in the threaded version
+      }
       if (is_acceptor(et, geom))
          atom_is_acceptor_vec[i] = true;
    }

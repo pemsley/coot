@@ -32,6 +32,7 @@
 
 #include "geometry/protein-geometry.hh" // needed to get H-bond types when checking HIS protonatino
                                         // (and spin searching OHs).
+#include "geometry/residue-and-atom-specs.hh" // for the residue of a state_change_t
 
 namespace coot {
 
@@ -43,6 +44,22 @@ namespace coot {
       //! was no dictionary. The model has been changed in that case, just not
       //! everywhere that it should have been.
       enum add_hydrogen_atoms_result_t { FAIL, SUCCESS, SOME_ATOMS_MISSING };
+
+      //! A change that was made to the model on hydrogen-bonding grounds, rather
+      //! than a hydrogen placement: an amide flip moves the (heavy) amide O and N,
+      //! so the user has to be able to see that it happened.
+      class state_change_t {
+      public:
+         state_change_t(mmdb::Residue *residue_p, const std::string &alt_conf_in,
+                        const std::string &what_in, double before, double after) :
+            residue(residue_spec_t(residue_p)), alt_conf(alt_conf_in), what(what_in),
+            score_before(before), score_after(after) {}
+         residue_spec_t residue;
+         std::string alt_conf;
+         std::string what;        //!< "amide flip", for example
+         double score_before;
+         double score_after;
+      };
 
    private:
       class torsion_info_t {
@@ -244,14 +261,36 @@ namespace coot {
       //! Spin-search the hydroxyl (and sulfhydryl) hydrogens: try the 3 staggered
       //! (or the 2 in-plane) positions, each with offsets of -10, -5, 0, 5 and 10 degrees,
       //! and keep the one with the best contact-dot (H-bond-aware) score.
-      //! Hydroxyls in the same clique are optimized in turn, twice, so that
-      //! they can respond to each other.
+      //! The hydroxyls of a clique are chosen together, by enumeration, because
+      //! they cannot be chosen one at a time - see joint_spin_search_hydroxyls().
       void spin_search_hydroxyls(int imol_enc);
 
-      //! optimize the position of the H of a single hydroxyl, @return true if it was moved
+      //! the hydrogens of these residues that are attached to a N or an O. Their
+      //! positions are read when they are used, so members that are themselves
+      //! being optimized are handled by holding on to the atoms.
+      std::vector<mmdb::Atom *> donor_hydrogens(mmdb::Residue *residue_p,
+                                                const std::vector<mmdb::Residue *> &neighbs) const;
+
+      //! the penalty for H_at being on top of another donor's hydrogen. Hydrogens
+      //! of H_at's own residue are not counted - their relative positions are not
+      //! a placement decision.
+      double donor_H_repulsion(mmdb::Atom *H_at, const std::vector<mmdb::Atom *> &donor_Hs) const;
+
+      //! optimize the position of the H of a single hydroxyl, @return true if it
+      //! was moved. base_angles restricts the search to offsets around the angles
+      //! given; empty means all of the n_fold staggered (or in-plane) positions.
       bool spin_search_hydroxyl(const atom_with_attached_Hs &awaH,
                                 const std::vector<mmdb::Residue *> &neighbs,
-                                int imol_enc);
+                                int imol_enc,
+                                const std::vector<double> &base_angles = std::vector<double>());
+
+      //! choose the staggered (or in-plane) position of every hydroxyl of a clique
+      //! together. *base_angles_p is filled with the angle chosen for each, or left
+      //! empty if there were too many combinations to enumerate.
+      void joint_spin_search_hydroxyls(const std::vector<const atom_with_attached_Hs *> &xHs,
+                                       const std::vector<std::vector<mmdb::Residue *> > &neighbs_vec,
+                                       int imol_enc,
+                                       std::vector<double> *base_angles_p);
 
       // this will need a spin-search
       void add_OH_H(const std::string &H_name,
@@ -333,6 +372,8 @@ namespace coot {
       mmdb::Manager *mol;
       int imol; // for dictionary lookups.
       protein_geometry *geom_p;
+      std::vector<state_change_t> state_changes;
+
       add_hydrogen_atoms_result_t add_riding_hydrogens(double bl_aliph,
                                                        double bl_arom,
                                                        double bl_amino,
@@ -368,6 +409,24 @@ namespace coot {
                                     mmdb::Residue *residue_p);
       // score hypotheses and convert to the best scoring one.
       void find_best_his_protonation_orientation(mmdb::Residue *residue_p, int imol_end, double bl_NH);
+
+      //! 180 degree rotation of the terminal atoms of an amide (or of a His
+      //! imidazole ring) about the axis_at_1 -> axis_at_2 bond. The atoms keep
+      //! their names, so their donor/acceptor typing travels with them and an
+      //! atom_overlaps_container_t that was built before the flip is still valid.
+      //! The rotation axis passes through both of the axis atoms, so every
+      //! bonded and 1-3 distance within the residue is preserved exactly.
+      void rotate_terminal_atoms_180(mmdb::Atom *axis_at_1, mmdb::Atom *axis_at_2,
+                                     const std::vector<mmdb::Atom *> &moving_atoms) const;
+
+      //! The amide O and N of an Asn or a Gln are indistinguishable in the density
+      //! and the deposited assignment is often the wrong way round. Score the
+      //! residue as deposited and flipped, and keep the better. The two
+      //! arrangements are the same molecule, so there is no base score to set.
+      void find_best_amide_flip(mmdb::Residue *residue_p, int imol_enc);
+
+      //! ... for every Asn and Gln of the molecule
+      void find_best_amide_flips(int imol_enc);
       void delete_atom_by_name(const std::string &at_name, mmdb::Residue *residue_p);
       //! false if this residue was left without its hydrogens
       bool hydrogen_placement_by_dictionary(mmdb::Residue *residue_p,
@@ -468,6 +527,10 @@ namespace coot {
       // change HE2 to HD1 and vice versa
       // void switch_his_protonation(mmdb::Residue *residue_p, mmdb::Atom *current_H_atom);
       void set_verbose_output(bool flag) { verbose_output = flag; }
+
+      //! @return the changes that were made to the model that were not hydrogen
+      //! placements - the amide flips, in this version
+      std::vector<state_change_t> get_state_changes() const { return state_changes; }
 
    };
 

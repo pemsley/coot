@@ -4849,6 +4849,107 @@ int test_add_hydrogen_atoms(molecules_container_t &mc) {
    return status;
 }
 
+// The flips move heavy atoms, which neither the atom count nor the return value of
+// add_hydrogen_atoms() notices.  These three are chosen because the arrangement as deposited is
+// wrong for a reason that can be stated without reference to the dot score:
+//
+//   Gln A246  the amide N is 3.12 A from the NZ of Lys A250 - two donors - while the amide O is
+//             4.45 A away, too far to accept anything.  Flipped, the lysine's ammonium has an
+//             acceptor at 3.12 A.
+//   Asn A272  the amide O is 3.41 A from the OD1 of Asp A270: an acceptor against an acceptor.
+//             Flipped, the amide N-H donates to that carboxylate at 3.36 A - which is the
+//             hydrogen bond that test_moorhen_h_bonds() finds.
+//   His A125  ND1 is 2.58 A from the CD2 of Leu A143 with nothing to hydrogen bond to.  With the
+//             ring flipped, ND1 accepts from the backbone N-H of Asp A127 (N...N 2.90 A,
+//             H...N 2.08 A) and NE2 donates to the O of Ala A144 at 2.91 A.
+//
+// A flip is a rotation of 180 degrees about the axis through the two atoms before the pair, not
+// an exchange of their positions, so each atom lands 0.1 to 0.15 A from where its partner was
+// rather than exactly on it.
+//
+int test_amide_and_his_ring_flips(molecules_container_t &mc) {
+
+   starting_test(__FUNCTION__);
+   int status = 0;
+
+   class flip_t {
+   public:
+      flip_t(int res_no_in, const std::string &name_1_in, const std::string &name_2_in) :
+         res_no(res_no_in), name_1(name_1_in), name_2(name_2_in) {}
+      int res_no;
+      std::string name_1;
+      std::string name_2;
+      coot::Cartesian pos_1_pre;
+      coot::Cartesian pos_2_pre;
+   };
+
+   int imol = mc.read_pdb(reference_data("moorhen-tutorial-structure-number-1.pdb"));
+
+   std::vector<flip_t> flips = { flip_t(246, " OE1", " NE2"),
+                                 flip_t(272, " OD1", " ND2"),
+                                 flip_t(125, " ND1", " CD2") };
+
+   auto position = [&mc, imol] (int res_no, const std::string &atom_name) {
+                      coot::atom_spec_t spec("A", res_no, "", atom_name, "");
+                      mmdb::Atom *at_p = mc.get_atom(imol, spec);
+                      if (at_p) return atom_to_cartesian(at_p);
+                      return coot::Cartesian(-999.9, -999.9, -999.9);
+                   };
+
+   auto distance = [] (const coot::Cartesian &p_1, const coot::Cartesian &p_2) {
+                      return std::sqrt(coot::Cartesian::lengthsq(p_1, p_2));
+                   };
+
+   for (unsigned int i=0; i<flips.size(); i++) {
+      flips[i].pos_1_pre = position(flips[i].res_no, flips[i].name_1);
+      flips[i].pos_2_pre = position(flips[i].res_no, flips[i].name_2);
+   }
+
+   int result = mc.add_hydrogen_atoms(imol);
+
+   unsigned int n_flipped = 0;
+   std::vector<coot::Cartesian> pos_post;
+   for (unsigned int i=0; i<flips.size(); i++) {
+      coot::Cartesian pos_1 = position(flips[i].res_no, flips[i].name_1);
+      coot::Cartesian pos_2 = position(flips[i].res_no, flips[i].name_2);
+      pos_post.push_back(pos_1);
+      pos_post.push_back(pos_2);
+      double d_1 = distance(pos_1, flips[i].pos_2_pre);
+      double d_2 = distance(pos_2, flips[i].pos_1_pre);
+      std::cout << "debug:: test_amide_and_his_ring_flips(): " << flips[i].res_no
+                << " " << flips[i].name_1 << " is now " << d_1 << " A from where "
+                << flips[i].name_2 << " was, and " << flips[i].name_2 << " is "
+                << d_2 << " A from where " << flips[i].name_1 << " was" << std::endl;
+      if (d_1 < 0.3)
+         if (d_2 < 0.3)
+            n_flipped++;
+   }
+
+   // The hydrogens are stripped and placed again, so each flip is decided a second time from the
+   // same heavy atoms - which are now in the flipped arrangement - and has to reach the same
+   // answer.  A flip that is not stable here is one that would move the model every time that
+   // hydrogens were added.
+   mc.delete_hydrogen_atoms(imol);
+   mc.add_hydrogen_atoms(imol);
+
+   unsigned int n_stable = 0;
+   for (unsigned int i=0; i<flips.size(); i++) {
+      if (distance(position(flips[i].res_no, flips[i].name_1), pos_post[2*i])   < 0.01) n_stable++;
+      if (distance(position(flips[i].res_no, flips[i].name_2), pos_post[2*i+1]) < 0.01) n_stable++;
+   }
+
+   std::cout << "debug:: test_amide_and_his_ring_flips(): " << n_flipped << " of " << flips.size()
+             << " flipped, " << n_stable << " of " << 2*flips.size()
+             << " atoms unmoved by a second pass" << std::endl;
+
+   if (n_flipped == flips.size())
+      if (n_stable == 2 * flips.size())
+         if (result == 1)
+            status = 1;
+
+   return status;
+}
+
 #include <fstream>
 
 int test_mmrrcc(molecules_container_t &mc) {
@@ -5466,12 +5567,31 @@ int test_moorhen_h_bonds(molecules_container_t &mc) {
                 << std::endl;
    }
 
-   // test one.
-   if (h_bonds.size() == 3) {
-      if (h_bonds[2].acceptor.name == " OD1")
-         if (h_bonds[2].donor.name == " N  ")
+   // Look the bonds up rather than index them: the number of them, and so the
+   // index of any one of them, changes when reduce makes a different (better)
+   // choice elsewhere - adding the amide flip gained the Asn 272 ND2 -> Asp 270
+   // OD1 bond, which took the count from 3 to 4.
+   auto have_h_bond = [&h_bonds] (int donor_res_no, const std::string &donor_name,
+                                  int acceptor_res_no, const std::string &acceptor_name) {
+      for (unsigned int i=0; i<h_bonds.size(); i++)
+         if (h_bonds[i].donor.res_no == donor_res_no)
+            if (h_bonds[i].donor.name == donor_name)
+               if (h_bonds[i].acceptor.res_no == acceptor_res_no)
+                  if (h_bonds[i].acceptor.name == acceptor_name)
+                     return true;
+      return false;
+   };
+
+   if (have_h_bond(272, " N  ", 270, " OD1"))
+      if (have_h_bond(273, " N  ", 270, " O  "))
+         if (have_h_bond(274, " N  ", 270, " O  "))
             status = 1;
-   }
+
+   if (status == 0)
+      std::cout << "FAIL:: test_moorhen_h_bonds(): a known H-bond of " << cid_str
+                << " was missing from the " << h_bonds.size() << " that were found"
+                << std::endl;
+
    return status;
 }
 
@@ -8892,6 +9012,7 @@ int main(int argc, char **argv) {
          status += run_test(test_non_drawn_atoms, "non-drawn atoms", mc);
          status += run_test(test_symmetry, "symmetry", mc);
          status += run_test(test_add_hydrogen_atoms, "add hydrogen atoms", mc);
+         status += run_test(test_amide_and_his_ring_flips, "amide and His ring flips", mc);
          status += run_test(test_set_rotamer, "set rotamer ", mc);
          status += run_test(test_alt_conf_and_rotamer_v2, "alt-conf and rotamer v2 ", mc);
          status += run_test(test_moorhen_h_bonds, "moorhen H-bonds ", mc);
