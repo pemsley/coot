@@ -8899,6 +8899,79 @@ int test_interpolate_conformations_on_domain(molecules_container_t &mc) {
    return status;
 }
 
+int test_interdomain_rotation_analysis(molecules_container_t &mc) {
+
+   starting_test(__FUNCTION__);
+   int status = 0;
+
+   int imol_1 = mc.read_pdb(reference_data("pdb1lfg.ent"));
+   int imol_2 = mc.read_pdb(reference_data("pdb1lfh.ent"));
+
+   if (mc.is_valid_model_molecule(imol_1)) {
+      if (mc.is_valid_model_molecule(imol_2)) {
+
+         coot::validation_information_t vi = mc.interdomain_rotation_analysis(imol_1, imol_2);
+
+         // the mean percentage over a range of residue numbers, and the value at one residue
+         auto mean_over = [&vi] (int res_no_start, int res_no_end) {
+            double sum = 0.0;
+            unsigned int n = 0;
+            for (const auto &chain : vi.cviv) {
+               for (const auto &res : chain.rviv) {
+                  if (res.residue_spec.res_no >= res_no_start && res.residue_spec.res_no <= res_no_end) {
+                     sum += res.function_value;
+                     n++;
+                  }
+               }
+            }
+            if (n == 0) return -999.0;
+            return sum / static_cast<double>(n);
+         };
+         auto value_at = [&vi] (int res_no) {
+            for (const auto &chain : vi.cviv)
+               for (const auto &res : chain.rviv)
+                  if (res.residue_spec.res_no == res_no)
+                     return res.function_value;
+            return -999.0;
+         };
+
+         unsigned int n_residues = 0;
+         for (const auto &chain : vi.cviv) n_residues += chain.rviv.size();
+
+         // The C lobe is the reference here, so it is at 0%. The second lobe of the N lobe
+         // (residues 92-250) has made the whole 55 degree cleft closure, so it is at 100%.
+         // The hinge is at Thr90 and His91, which are therefore about half way.
+         double mean_c_lobe = mean_over(350, 690);
+         double mean_n_2    = mean_over(100, 240);
+         double at_90       = value_at(90);
+
+         std::cout << "debug:: test_interdomain_rotation_analysis(): " << n_residues << " residues in "
+                   << vi.cviv.size() << " chain(s), C lobe mean " << mean_c_lobe << "%, N lobe mean "
+                   << mean_n_2 << "%, residue 90 " << at_90 << "%" << std::endl;
+
+         if (! vi.empty())
+            if (vi.cviv.size() == 1)
+               if (n_residues == 691)
+                  if (std::fabs(mean_c_lobe) < 5.0)
+                     if (std::fabs(mean_n_2 - 100.0) < 5.0)
+                        if (at_90 > 40.0 && at_90 < 80.0)
+                           status = 1;
+
+         // one conformation has no interdomain motion, and there is nothing to report
+         coot::validation_information_t vi_same = mc.interdomain_rotation_analysis(imol_1, imol_1);
+         if (! vi_same.empty()) status = 0;
+      }
+   }
+
+   // not a molecule
+   coot::validation_information_t vi_bad = mc.interdomain_rotation_analysis(imol_1, -1);
+   if (! vi_bad.empty()) status = 0;
+
+   mc.close_molecule(imol_1);
+   mc.close_molecule(imol_2);
+   return status;
+}
+
 int test_template(molecules_container_t &mc) {
 
    starting_test(__FUNCTION__);
@@ -9205,6 +9278,7 @@ int main(int argc, char **argv) {
          status += run_test(test_mutate_base,           "mutate base",              mc);
          status += run_test(test_interpolate_conformations, "interpolate conformations", mc);
          status += run_test(test_interpolate_conformations_on_domain, "interpolate on a domain", mc);
+   status += run_test(test_interdomain_rotation_analysis, "interdomain rotation analysis", mc);
 
 #ifdef MAKE_ENHANCED_LIGAND_TOOLS
          status += run_test(test_pdbe_dictionary_depiction, "pdbe dictionary depiction", mc);

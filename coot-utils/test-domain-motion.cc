@@ -333,6 +333,166 @@ test_interpolate_on_domain(const std::string &file_name_1, const std::string &fi
    delete mol_2;
 }
 
+// The percentage rotation of residues of a known two-domain motion must be 0 in the domain
+// that did not move and 100 in the domain that did, with intermediate values only within
+// half a window of the split.
+void
+test_per_residue_rotation_known(const std::string &file_name) {
+
+   std::cout << "\nStarting test_per_residue_rotation_known()" << std::endl;
+
+   mmdb::Manager *mol = read_pdb(file_name);
+   if (! mol) { n_fail++; return; }
+
+   std::vector<std::pair<coot::residue_spec_t, coot::residue_spec_t> > corr =
+      coot::matching_residue_specs(mol, mol);
+   coot::ca_correspondence_t cac = coot::make_ca_correspondence(mol, mol, corr);
+
+   const int split = 330;
+   clipper::RTop_orth screw = make_screw(clipper::Coord_orth(0.0, 0.0, 1.0),
+                                         clipper::Coord_orth(30.0, 40.0, 25.0), 55.0, 3.5);
+   for (unsigned int i=0; i<cac.size(); i++)
+      if (cac.residues[i].res_no <= split)
+         cac.positions_2[i] = cac.positions_2[i].transform(screw);
+
+   std::vector<coot::rigid_domain_t> domains = coot::find_rigid_domains(cac, 1.0, 15);
+   if (domains.size() != 2) {
+      std::cout << "   need two domains, got " << domains.size() << std::endl;
+      n_fail++;
+      delete mol;
+      return;
+   }
+
+   // domains come back largest first, so domain 0 is the 361 residues that did not move
+   const unsigned int window_size = 9;
+   const int half = window_size / 2;
+   std::vector<coot::residue_rotation_t> rr = coot::per_residue_rotation(cac, domains[0], domains[1], window_size);
+   check(rr.size() == cac.size(), "one rotation per corresponded residue");
+
+   unsigned int n_zero = 0, n_hundred = 0, n_between = 0, n_unset = 0;
+   double worst_zero = 0.0, worst_hundred = 0.0;
+   bool between_are_at_the_split = true;
+   for (unsigned int i=0; i<rr.size(); i++) {
+      if (! rr[i].is_set) { n_unset++; continue; }
+      int rn = rr[i].residue_spec.res_no;
+      double p = rr[i].percentage;
+      if (rn > split + half) {
+         n_zero++;
+         if (std::fabs(p) > worst_zero) worst_zero = std::fabs(p);
+      } else {
+         if (rn <= split - half) {
+            n_hundred++;
+            if (std::fabs(p - 100.0) > worst_hundred) worst_hundred = std::fabs(p - 100.0);
+         } else {
+            n_between++;
+            if (rn < split - half || rn > split + half) between_are_at_the_split = false;
+         }
+      }
+   }
+   std::cout << "   " << n_zero << " at 0% (worst " << worst_zero << "), "
+             << n_hundred << " at 100% (worst " << worst_hundred << "), "
+             << n_between << " in between, " << n_unset << " unset" << std::endl;
+
+   check(worst_zero    < 0.01, "the domain that did not move is at 0%");
+   check(worst_hundred < 0.01, "the domain that moved is at 100%");
+   // a window straddles the split if it holds residues from both sides of it, which for a
+   // split between two adjacent residues is true of window_size - 1 of them
+   check(n_between == window_size - 1, "the mixed windows are the ones at the split, and no more");
+   check(between_are_at_the_split, "and they are all at the split");
+   check(n_unset == 0, "a 691 residue chain leaves no residue without a window");
+
+   // a window too short to fit is refused rather than fitted badly
+   std::vector<coot::residue_rotation_t> rr_short = coot::per_residue_rotation(cac, domains[0], domains[1], 3);
+   unsigned int n_set_short = 0;
+   for (unsigned int i=0; i<rr_short.size(); i++) if (rr_short[i].is_set) n_set_short++;
+   check(n_set_short == 0, "a window of 3 residues is refused");
+
+   // with the same domain on both sides there is no rotation and so no axis to project onto
+   std::vector<coot::residue_rotation_t> rr_same = coot::per_residue_rotation(cac, domains[0], domains[0], 9);
+   unsigned int n_set_same = 0;
+   for (unsigned int i=0; i<rr_same.size(); i++) if (rr_same[i].is_set) n_set_same++;
+   check(n_set_same == 0, "a domain against itself gives nothing");
+
+   delete mol;
+}
+
+
+// The percentage rotation across the lactoferrin hinge. The N-lobe cleft closes by 55
+// degrees about an axis at the CAs of Thr90 and His91, so the percentage must rise from 0
+// to 100 there, and the 50% crossing must be at the hinge.
+void
+test_per_residue_rotation_lactoferrin(const std::string &file_name_1, const std::string &file_name_2) {
+
+   std::cout << "\nStarting test_per_residue_rotation_lactoferrin()" << std::endl;
+
+   mmdb::Manager *mol_1 = read_pdb(file_name_1);
+   mmdb::Manager *mol_2 = read_pdb(file_name_2);
+   if (! mol_1 || ! mol_2) { n_fail++; delete mol_1; delete mol_2; return; }
+
+   std::vector<std::pair<coot::residue_spec_t, coot::residue_spec_t> > corr =
+      coot::matching_residue_specs(mol_1, mol_2);
+   coot::ca_correspondence_t cac = coot::make_ca_correspondence(mol_1, mol_2, corr);
+   std::vector<coot::rigid_domain_t> domains = coot::find_rigid_domains(cac, 1.5, 15);
+   std::vector<coot::domain_motion_t> all = coot::analyse_all_domain_motions(cac, domains);
+   if (all.empty()) { std::cout << "   no domain motion found" << std::endl; n_fail++; }
+
+   if (! all.empty()) {
+      const coot::domain_motion_t &dm = all[0];
+      const coot::rigid_domain_t &d_1 = domains[dm.domain_1_index];
+      const coot::rigid_domain_t &d_2 = domains[dm.domain_2_index];
+      std::cout << "   largest motion: domains " << dm.domain_1_index << " and "
+                << dm.domain_2_index << ": " << dm.message << std::endl;
+
+      std::vector<int> membership(cac.size(), 0);
+      for (unsigned int i=0; i<d_1.indices.size(); i++) membership[d_1.indices[i]] = 1;
+      for (unsigned int i=0; i<d_2.indices.size(); i++) membership[d_2.indices[i]] = 2;
+
+      // the crossing must be at the hinge for any window in the useful range
+      unsigned int windows[] = {7, 9, 11, 15};
+      for (unsigned int iw=0; iw<4; iw++) {
+         unsigned int w = windows[iw];
+         std::vector<coot::residue_rotation_t> rr = coot::per_residue_rotation(cac, d_1, d_2, w);
+
+         double sum_1 = 0.0, sum_2 = 0.0;
+         unsigned int n_1 = 0, n_2 = 0;
+         for (unsigned int i=0; i<rr.size(); i++) {
+            if (! rr[i].is_set) continue;
+            if (membership[i] == 1) { sum_1 += rr[i].percentage; n_1++; }
+            if (membership[i] == 2) { sum_2 += rr[i].percentage; n_2++; }
+         }
+         double mean_1 = (n_1 > 0) ? sum_1 / static_cast<double>(n_1) : -999.0;
+         double mean_2 = (n_2 > 0) ? sum_2 / static_cast<double>(n_2) : -999.0;
+
+         // the first residue at or above 50% in the neighbourhood of the published hinge
+         int crossing = -1;
+         double lowest = 999.0, highest = -999.0;
+         for (unsigned int i=0; i<rr.size(); i++) {
+            if (! rr[i].is_set) continue;
+            int rn = rr[i].residue_spec.res_no;
+            if (rn < 80 || rn > 100) continue;
+            if (rr[i].percentage < lowest)  lowest  = rr[i].percentage;
+            if (rr[i].percentage > highest) highest = rr[i].percentage;
+            if (crossing < 0 && rr[i].percentage >= 50.0) crossing = rn;
+         }
+
+         std::cout << "   window " << std::setw(3) << w
+                   << ": mean " << mean_1 << "% over domain " << dm.domain_1_index
+                   << ", " << mean_2 << "% over domain " << dm.domain_2_index
+                   << ", residues 80-100 run " << lowest << "% to " << highest << "%"
+                   << ", 50% crossing at residue " << crossing << std::endl;
+
+         check(std::fabs(mean_1) < 5.0, "the first domain averages 0%");
+         check(std::fabs(mean_2 - 100.0) < 5.0, "the second domain averages 100%");
+         check(lowest < 20.0 && highest > 90.0, "the percentage runs 0 to 100 across the hinge");
+         check(crossing >= 88 && crossing <= 92, "the 50% crossing is at Thr90/His91");
+      }
+   }
+
+   delete mol_1;
+   delete mol_2;
+}
+
+
 int main(int argc, char **argv) {
 
    mmdb::InitMatType();
@@ -353,6 +513,8 @@ int main(int argc, char **argv) {
    test_known_two_domain_motion(file_name_1);
    test_lactoferrin(file_name_1, file_name_2);
    test_interpolate_on_domain(file_name_1, file_name_2);
+   test_per_residue_rotation_known(file_name_1);
+   test_per_residue_rotation_lactoferrin(file_name_1, file_name_2);
 
    if (n_fail == 0)
       std::cout << "\nTest summary: all tests passed" << std::endl;
