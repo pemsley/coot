@@ -193,7 +193,8 @@ check_PROGRAMS = test-h-bonds testshelxreader test-hole test-elastic \
 		 test-coot-utils test-pae servalcat-tracker test-zd test-grid-balls \
 		 test-dirichlet-process test-born test-gmm test-nef-utils test-zernike \
 		 test-zernike-params test-zernike-nxmap test-zernike-search \
-		 test-coord-utils test-coord-utils-gemmi test-servalcat-refine-progress test-fsc
+		 test-coord-utils test-coord-utils-gemmi test-servalcat-refine-progress test-fsc \
+		 test-domain-motion
 if MAKE_ACEDRG_SQLITE
 check_PROGRAMS += test-acedrg-sqlite-tables
 endif
@@ -271,6 +272,10 @@ test_pae_LDADD = \
 
 test_servalcat_refine_progress_SOURCES = test-servalcat-refine-progress.cc
 test_servalcat_refine_progress_LDADD = \
+	./libcoot-coord-utils.la
+
+test_domain_motion_SOURCES = test-domain-motion.cc
+test_domain_motion_LDADD = \
 	./libcoot-coord-utils.la
 
 test_born_SOURCES = test-born.cc

@@ -8745,6 +8745,160 @@ int test_fixed_atoms_during_refinement(molecules_container_t &mc) {
    return status;
 }
 
+// the atoms of one model of a multi-model molecule, in traversal order. Every model of an
+// interpolation holds the same atoms in the same order, so two models can be compared by index.
+std::vector<mmdb::Atom *>
+atoms_of_model(mmdb::Manager *mol, int imod) {
+
+   std::vector<mmdb::Atom *> v;
+   if (! mol) return v;
+   mmdb::Model *model_p = mol->GetModel(imod);
+   if (! model_p) return v;
+   for (int ic=0; ic<model_p->GetNumberOfChains(); ic++) {
+      mmdb::Chain *chain_p = model_p->GetChain(ic);
+      for (int ir=0; ir<chain_p->GetNumberOfResidues(); ir++) {
+         mmdb::Residue *residue_p = chain_p->GetResidue(ir);
+         if (residue_p) {
+            for (int ia=0; ia<residue_p->GetNumberOfAtoms(); ia++) {
+               mmdb::Atom *at = residue_p->GetAtom(ia);
+               if (at && ! at->isTer()) v.push_back(at);
+            }
+         }
+      }
+   }
+   return v;
+}
+
+// Interpolation plumbing, and the water exclusion.  tutorial-modern-with-waters.pdb has its
+// waters in chain D numbered 1-104 while the protein is in chains A and B, so matching the
+// file against itself puts every water in correspondence with itself unless they are
+// excluded - and in the two-conformation case the water of a given number in one model has
+// nothing to do with the water of that number in the other.
+int test_interpolate_conformations(molecules_container_t &mc) {
+
+   starting_test(__FUNCTION__);
+   int status = 0;
+
+   int imol = mc.read_pdb(reference_data("tutorial-modern-with-waters.pdb"));
+
+   if (mc.is_valid_model_molecule(imol)) {
+
+      unsigned int n_water_atoms = 0, n_other_atoms = 0;
+      std::vector<mmdb::Atom *> atoms = atoms_of_model(mc.get_mol(imol), 1);
+      for (unsigned int i=0; i<atoms.size(); i++) {
+         std::string rn(atoms[i]->GetResName());
+         if (rn == "HOH" || rn == "WAT" || rn == "DOD") n_water_atoms++; else n_other_atoms++;
+      }
+
+      int imol_new = mc.interpolate_conformations(imol, imol, 5, false);
+      std::cout << "debug:: test_interpolate_conformations(): input has " << n_other_atoms
+                << " non-water atoms and " << n_water_atoms << " water atoms, new molecule "
+                << imol_new << std::endl;
+
+      if (mc.is_valid_model_molecule(imol_new)) {
+         mmdb::Manager *mol_new = mc.get_mol(imol_new);
+         std::vector<mmdb::Atom *> frame_1 = atoms_of_model(mol_new, 1);
+         std::vector<mmdb::Atom *> frame_5 = atoms_of_model(mol_new, 5);
+
+         unsigned int n_water_out = 0;
+         for (unsigned int i=0; i<frame_1.size(); i++) {
+            std::string rn(frame_1[i]->GetResName());
+            if (rn == "HOH" || rn == "WAT" || rn == "DOD") n_water_out++;
+         }
+
+         // interpolating a molecule with itself: every frame is the input
+         double max_d = 0.0;
+         for (unsigned int i=0; i<frame_1.size() && i<frame_5.size(); i++) {
+            clipper::Coord_orth p_1(frame_1[i]->x, frame_1[i]->y, frame_1[i]->z);
+            clipper::Coord_orth p_5(frame_5[i]->x, frame_5[i]->y, frame_5[i]->z);
+            double d = std::sqrt((p_5 - p_1).lengthsq());
+            if (d > max_d) max_d = d;
+         }
+
+         std::cout << "debug:: test_interpolate_conformations(): " << mol_new->GetNumberOfModels()
+                   << " models, " << frame_1.size() << " atoms per frame, " << n_water_out
+                   << " of them waters, max frame-to-frame displacement " << max_d << std::endl;
+
+         if (n_water_atoms > 0)                              // the fixture really has waters
+            if (mol_new->GetNumberOfModels() == 5)
+               if (frame_1.size() == n_other_atoms)          // the protein, all of it
+                  if (n_water_out == 0)                      // and none of the waters
+                     if (max_d < 1e-9)
+                        status = 1;
+         mc.close_molecule(imol_new);
+      }
+
+      // the things that cannot be done
+      if (mc.interpolate_conformations(imol, -1, 5, false) != -1) status = 0;  // no such molecule
+      if (mc.interpolate_conformations(imol, imol, 1, false) != -1) status = 0; // a frame is not a path
+   }
+
+   mc.close_molecule(imol);
+   return status;
+}
+
+// Fitting on a rigid domain rather than on everything.  Diferric lactoferrin (1LFG) closed
+// against apolactoferrin (1LFH) open: a global fit seats both lobes halfway and credits each
+// with a share of a motion that only one of them makes, so the domain fit must give a LARGER
+// rmsd than the global fit.  That it is larger is the point, not a regression.
+int test_interpolate_conformations_on_domain(molecules_container_t &mc) {
+
+   starting_test(__FUNCTION__);
+   int status = 0;
+
+   int imol_1 = mc.read_pdb(reference_data("pdb1lfg.ent"));
+   int imol_2 = mc.read_pdb(reference_data("pdb1lfh.ent"));
+
+   if (mc.is_valid_model_molecule(imol_1)) {
+      if (mc.is_valid_model_molecule(imol_2)) {
+
+         int imol_global = mc.interpolate_conformations(imol_1, imol_2, 7, true);
+         int imol_domain = mc.interpolate_conformations_on_domain(imol_1, imol_2, 7, 1.5, 0);
+
+         auto rms_end_to_end = [&mc] (int imol) {
+            std::vector<mmdb::Atom *> frame_1 = atoms_of_model(mc.get_mol(imol), 1);
+            std::vector<mmdb::Atom *> frame_n = atoms_of_model(mc.get_mol(imol), 7);
+            if (frame_1.empty() || frame_1.size() != frame_n.size()) return -1.0;
+            double sum = 0.0;
+            for (unsigned int i=0; i<frame_1.size(); i++) {
+               clipper::Coord_orth p_1(frame_1[i]->x, frame_1[i]->y, frame_1[i]->z);
+               clipper::Coord_orth p_n(frame_n[i]->x, frame_n[i]->y, frame_n[i]->z);
+               sum += (p_n - p_1).lengthsq();
+            }
+            return std::sqrt(sum/static_cast<double>(frame_1.size()));
+         };
+
+         if (mc.is_valid_model_molecule(imol_global)) {
+            if (mc.is_valid_model_molecule(imol_domain)) {
+
+               double rms_global = rms_end_to_end(imol_global);
+               double rms_domain = rms_end_to_end(imol_domain);
+               unsigned int n_atoms_global = atoms_of_model(mc.get_mol(imol_global), 1).size();
+               unsigned int n_atoms_domain = atoms_of_model(mc.get_mol(imol_domain), 1).size();
+
+               std::cout << "debug:: test_interpolate_conformations_on_domain(): rms global fit "
+                         << rms_global << ", domain fit " << rms_domain << ", atoms per frame "
+                         << n_atoms_global << " and " << n_atoms_domain << std::endl;
+
+               if (mc.get_mol(imol_domain)->GetNumberOfModels() == 7)
+                  if (n_atoms_domain == n_atoms_global)   // the same atoms, differently fitted
+                     if (rms_domain > rms_global)
+                        status = 1;
+            }
+            mc.close_molecule(imol_global);
+         }
+         if (mc.is_valid_model_molecule(imol_domain)) mc.close_molecule(imol_domain);
+
+         // a domain index that does not exist must be refused, not crash
+         if (mc.interpolate_conformations_on_domain(imol_1, imol_2, 7, 1.5, 99) != -1) status = 0;
+      }
+   }
+
+   mc.close_molecule(imol_1);
+   mc.close_molecule(imol_2);
+   return status;
+}
+
 int test_template(molecules_container_t &mc) {
 
    starting_test(__FUNCTION__);
@@ -9049,6 +9203,8 @@ int main(int argc, char **argv) {
          status += run_test(test_n_map_sections, "N map sections ", mc);
          status += run_test(test_ligand_contact_dots,   "ligand contact dots",      mc);
          status += run_test(test_mutate_base,           "mutate base",              mc);
+         status += run_test(test_interpolate_conformations, "interpolate conformations", mc);
+         status += run_test(test_interpolate_conformations_on_domain, "interpolate on a domain", mc);
 
 #ifdef MAKE_ENHANCED_LIGAND_TOOLS
          status += run_test(test_pdbe_dictionary_depiction, "pdbe dictionary depiction", mc);
