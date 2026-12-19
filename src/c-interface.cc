@@ -872,7 +872,7 @@ int handle_read_draw_molecule_with_recentre(const std::string &filename,
 	 std::vector<std::string> types_with_no_dictionary;
          const coot::protein_geometry *geom_p = g.Geom_p();
          if (g.Geom_p())
-	    g.molecules[imol].no_dictionary_for_residue_type_as_yet(*g.Geom_p());
+	    types_with_no_dictionary = g.molecules[imol].no_dictionary_for_residue_type_as_yet(*g.Geom_p());
          else
             std::cout << "ERROR:: handle_read_draw_molecule_with_recentre() Geom_p() returns null" << std::endl;
 
