@@ -93,6 +93,25 @@ namespace coot {
       std::string message;
    };
 
+   //! The local rotation at one residue, as a fraction of the rotation of one domain
+   //! relative to another.
+   class residue_rotation_t {
+   public:
+      residue_rotation_t() : angle(0.0), percentage(0.0), n_in_window(0), is_set(false) {}
+      residue_spec_t residue_spec;
+      //! unit vector along the axis of the local rotation
+      clipper::Coord_orth direction;
+      //! the local rotation, in degrees, between 0 and 180
+      double angle;
+      //! the local rotation about the interdomain axis, as a percentage of the interdomain
+      //! rotation: 0 at a residue of the first domain, 100 at a residue of the second
+      double percentage;
+      //! the number of residues in the window that this was fitted to
+      unsigned int n_in_window;
+      //! false if there was no window here to fit
+      bool is_set;
+   };
+
    //! Gather the CA atoms of corresponded residues.
    //!
    //! Residues without a CA in both conformations are dropped.
@@ -148,6 +167,32 @@ namespace coot {
    //! is between the two subdomains of the N-lobe.
    std::vector<domain_motion_t> analyse_all_domain_motions(const ca_correspondence_t &cac,
                                                            const std::vector<rigid_domain_t> &domains);
+
+   //! The rotation at each residue as a percentage of the rotation of domain_2 relative to
+   //! domain_1 (DynDom's percentage rotation).
+   //!
+   //! The second conformation is moved onto the first by domain_1's fit, so that domain_1
+   //! has no rotation left to make and domain_2 has all of it. A window of the chain centred
+   //! on each residue in turn is then fitted by least squares, and the rotation of that
+   //! window is projected onto the interdomain screw axis and divided by the interdomain
+   //! rotation. A residue of domain_1 comes out at 0%, a residue of domain_2 at 100%, and
+   //! the residues that bend to accommodate the motion are the ones in between.
+   //!
+   //! The percentage is signed: a window that turns against the interdomain rotation is
+   //! negative, which is how a peptide that flips rather than bends shows itself.
+   //!
+   //! The returned vector runs parallel to cac.residues. Residues with too short a window -
+   //! at a chain end, or in a short fragment - come back with is_set false.
+   //!
+   //! @param window_size the number of residues fitted at a time. The window is centred on
+   //!        the residue, so an even number is rounded up to the next odd number. Too small
+   //!        and the fit is turned by local geometry; too large and the transition is spread
+   //!        over more residues than actually bend.
+   std::vector<residue_rotation_t>
+   per_residue_rotation(const ca_correspondence_t &cac,
+                        const rigid_domain_t &domain_1,
+                        const rigid_domain_t &domain_2,
+                        unsigned int window_size);
 
 }
 

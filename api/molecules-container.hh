@@ -3705,6 +3705,32 @@ public:
    //! @returns an object `validation_information_t`
    coot::validation_information_t peptide_omega_analysis(int imol_model) const;
 
+   //! Per-residue percentage of an interdomain rotation
+   //!
+   //! The two models are partitioned into rigid domains, the pair of domains that moves most
+   //! is taken, and each residue is given the percentage of that rotation that has been made
+   //! by a window of the chain centred on it: 0% for a residue of the first domain, 100% for
+   //! a residue of the second, and something in between for the residues that bend. The
+   //! value is signed, so a residue that turns against the motion is negative.
+   //!
+   //! The two models need the same residue numbering - this is for two conformations of one
+   //! structure, not for two different structures.
+   //!
+   //! @param imol_1 is the first model molecule index
+   //! @param imol_2 is the second model molecule index
+   //! @param tolerance is the CA deviation (in Angstroms) within which a residue is taken to
+   //!        conform to a domain - set it above the coordinate error of the two models. 1.5
+   //!        is a reasonable starting point for models of 2 A resolution or so.
+   //! @param window_size is the number of residues fitted at a time, 9 by default. Too small
+   //!        and the fit is turned by local geometry; too large and the transition is spread
+   //!        over more residues than actually bend.
+   //!
+   //! @returns an object `validation_information_t`, empty if fewer than two rigid domains
+   //!          were found
+   coot::validation_information_t interdomain_rotation_analysis(int imol_1, int imol_2,
+                                                                double tolerance = 1.5,
+                                                                unsigned int window_size = 9) const;
+
    //! Get the median temperature factor for the model
    //!
    //! @param imol is the model molecule index

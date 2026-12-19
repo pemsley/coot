@@ -1229,6 +1229,10 @@ NB_MODULE(coot_headless_api, m) {
          &molecules_container_t::peptide_omega_analysis,
          nb::arg("imol_model"),
          get_docstring_from_xml("peptide_omega_analysis").c_str())
+    .def("interdomain_rotation_analysis",
+         &molecules_container_t::interdomain_rotation_analysis,
+         nb::arg("imol_1"), nb::arg("imol_2"), nb::arg("tolerance") = 1.5, nb::arg("window_size") = 9,
+         get_docstring_from_xml("interdomain_rotation_analysis").c_str())
     .def("print_secondary_structure_info",
          &molecules_container_t::print_secondary_structure_info,
          nb::arg("imol"),

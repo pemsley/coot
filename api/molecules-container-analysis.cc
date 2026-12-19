@@ -43,6 +43,8 @@
 #include "coot-utils/read-sm-cif.hh"
 #include "coot-utils/read-amber-trajectory.hh"
 #include "coot-utils/json.hpp"
+#include "coot-utils/conformation-interpolation.hh"
+#include "coot-utils/domain-motion.hh"
 
 #include "pli/protein-ligand-interactions.hh"
 #include "pli/pi-stacking.hh"
@@ -259,6 +261,65 @@ molecules_container_t::peptide_omega_analysis(int imol) const {
    } else {
       std::cout << "debug:: " << __FUNCTION__ << "(): not a valid model molecule " << imol << std::endl;
    }
+   return vi;
+}
+
+
+coot::validation_information_t
+molecules_container_t::interdomain_rotation_analysis(int imol_1, int imol_2, double tolerance,
+                                                     unsigned int window_size) const {
+
+   coot::validation_information_t vi;
+   vi.name = "Interdomain rotation";
+   // a percentage, so a linear axis and no cap - the bending residues go outside 0 to 100
+#ifdef __EMSCRIPTEN__
+   vi.type = "ENERGY";
+#else
+   vi.type = coot::ENERGY;
+#endif
+
+   if (! is_valid_model_molecule(imol_1)) {
+      std::cout << "WARNING:: " << __FUNCTION__ << "(): not a valid model molecule " << imol_1 << std::endl;
+      return vi;
+   }
+   if (! is_valid_model_molecule(imol_2)) {
+      std::cout << "WARNING:: " << __FUNCTION__ << "(): not a valid model molecule " << imol_2 << std::endl;
+      return vi;
+   }
+
+   mmdb::Manager *mol_1 = get_mol(imol_1);
+   mmdb::Manager *mol_2 = get_mol(imol_2);
+
+   std::vector<std::pair<coot::residue_spec_t, coot::residue_spec_t> > residue_correspondence =
+      coot::matching_residue_specs(mol_1, mol_2);
+   coot::ca_correspondence_t cac = coot::make_ca_correspondence(mol_1, mol_2, residue_correspondence);
+   std::vector<coot::rigid_domain_t> domains = coot::find_rigid_domains(cac, tolerance, 15);
+   std::vector<coot::domain_motion_t> motions = coot::analyse_all_domain_motions(cac, domains);
+
+   if (motions.empty()) {
+      std::string m = "no interdomain motion: " + std::to_string(domains.size()) + " rigid domain(s) found";
+      logger.log(log_t::INFO, logging::function_name_t(__FUNCTION__), m);
+      return vi;
+   }
+
+   // The pair that moves most, not the biggest pair: in lactoferrin the two biggest domains
+   // move together.
+   const coot::domain_motion_t &dm = motions[0];
+   std::vector<coot::residue_rotation_t> rr =
+      coot::per_residue_rotation(cac, domains[dm.domain_1_index], domains[dm.domain_2_index], window_size);
+
+   for (unsigned int i=0; i<rr.size(); i++) {
+      if (! rr[i].is_set) continue;
+      const coot::residue_spec_t &res_spec = rr[i].residue_spec;
+      coot::atom_spec_t atom_spec(res_spec.chain_id, res_spec.res_no, res_spec.ins_code, " CA ", "");
+      coot::residue_validation_information_t rvi(res_spec, atom_spec, rr[i].percentage, res_spec.label());
+      vi.add_residue_validation_information(rvi, res_spec.chain_id);
+   }
+   vi.set_min_max();
+
+   std::string m = "domains " + std::to_string(dm.domain_1_index) + " and " + std::to_string(dm.domain_2_index) +
+                   " of " + std::to_string(domains.size()) + ": " + dm.message;
+   logger.log(log_t::INFO, logging::function_name_t(__FUNCTION__), m);
    return vi;
 }
 

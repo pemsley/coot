@@ -352,3 +352,86 @@ coot::analyse_domain_motion(const ca_correspondence_t &cac,
    }
    return dm;
 }
+
+
+// The rotation of rtop as a unit vector along the axis and an angle in degrees.
+//
+// A quaternion and its negative are the same rotation; taking w positive puts the angle
+// between 0 and 180 degrees and settles the direction of the axis with it.
+//
+static std::pair<clipper::Coord_orth, double>
+axis_and_angle(const clipper::RTop_orth &rtop) {
+
+   clipper::Rotation rot(rtop.rot());
+   rot.norm();
+   double w = rot.w(), qx = rot.x(), qy = rot.y(), qz = rot.z();
+   if (w < 0.0) {
+      w = -w; qx = -qx; qy = -qy; qz = -qz;
+   }
+   double s = std::sqrt(qx*qx + qy*qy + qz*qz);
+   double angle = clipper::Util::rad2d(2.0 * std::atan2(s, w));
+   clipper::Coord_orth direction(0.0, 0.0, 0.0);
+   if (s > 1.0e-12)
+      direction = clipper::Coord_orth(qx/s, qy/s, qz/s);
+   return std::make_pair(direction, angle);
+}
+
+
+std::vector<coot::residue_rotation_t>
+coot::per_residue_rotation(const ca_correspondence_t &cac,
+                           const rigid_domain_t &domain_1,
+                           const rigid_domain_t &domain_2,
+                           unsigned int window_size) {
+
+   std::vector<residue_rotation_t> v(cac.size());
+   for (unsigned int i=0; i<cac.size(); i++)
+      v[i].residue_spec = cac.residues[i];
+
+   // 3 CAs are enough to fix a rotation, so 5 is the least worth fitting.
+   const unsigned int min_window = 5;
+   if (window_size < min_window) return v;
+
+   screw_axis_t axis = get_screw_axis(interdomain_rtop(domain_1, domain_2));
+   if (! axis.is_set) return v;
+
+   // Hold domain_1 still. What is then left for a window to do is the rotation measured
+   // here: none at a residue of domain_1, the whole interdomain rotation at a residue of
+   // domain_2. The sense is that of interdomain_rtop(), so that the projection on the
+   // interdomain axis is positive for domain_2.
+   std::vector<clipper::Coord_orth> moved(cac.size());
+   for (unsigned int i=0; i<cac.size(); i++)
+      moved[i] = cac.positions_2[i].transform(domain_1.rtop);
+
+   // A window does not reach across a chain break: residues that are not consecutive along
+   // the chain do not belong to the same window, however close they are in space.
+   std::vector<unsigned int> segment(cac.size(), 0);
+   for (unsigned int i=1; i<cac.size(); i++) {
+      int step = cac.residues[i].res_no - cac.residues[i-1].res_no;
+      bool consecutive = (cac.residues[i].chain_id == cac.residues[i-1].chain_id) && (step >= 0) && (step <= 1);
+      segment[i] = consecutive ? segment[i-1] : segment[i-1] + 1;
+   }
+
+   unsigned int half = window_size / 2;
+   for (unsigned int i=0; i<cac.size(); i++) {
+      unsigned int start = (i > half) ? i - half : 0;
+      unsigned int stop = i + half;
+      if (stop >= cac.size()) stop = cac.size() - 1;
+      std::vector<clipper::Coord_orth> src;
+      std::vector<clipper::Coord_orth> tgt;
+      for (unsigned int j=start; j<=stop; j++) {
+         if (segment[j] != segment[i]) continue;
+         src.push_back(moved[j]);
+         tgt.push_back(cac.positions_1[j]);
+      }
+      if (src.size() < min_window) continue;
+      std::pair<clipper::Coord_orth, double> aa = axis_and_angle(clipper::RTop_orth(src, tgt));
+      double along_axis = aa.first.x()*axis.direction.x() + aa.first.y()*axis.direction.y() +
+                          aa.first.z()*axis.direction.z();
+      v[i].direction = aa.first;
+      v[i].angle = aa.second;
+      v[i].percentage = 100.0 * aa.second * along_axis / axis.angle;
+      v[i].n_in_window = src.size();
+      v[i].is_set = true;
+   }
+   return v;
+}
