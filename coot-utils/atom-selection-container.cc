@@ -211,7 +211,7 @@ get_atom_selection(std::string pdb_name,
                new_atom_name = std::string(" ") + atom_name + std::string(" ");
             }
          }
-         if (ll == 3) new_atom_name = atom_name + std::string(" ");
+         if (ll == 3) new_atom_name = std::string(" ") + atom_name;
          strcpy(l.atName1, new_atom_name.c_str());
          l.aloc1[0] = con.partner1.altloc;
          l.aloc1[1] = 0;
@@ -237,7 +237,7 @@ get_atom_selection(std::string pdb_name,
                new_atom_name = std::string(" ") + atom_name + std::string(" ");
             }
          }
-         if (ll == 3) new_atom_name = atom_name + std::string(" ");
+         if (ll == 3) new_atom_name = std::string(" ") + atom_name;
          strcpy(l.atName2, new_atom_name.c_str());
          l.aloc2[0] = con.partner2.altloc;
          l.aloc2[1] = 0;
@@ -294,8 +294,11 @@ get_atom_selection(std::string pdb_name,
                               int l = atom_name.length();
                               std::string new_atom_name;
                               if (l == 1) new_atom_name = std::string(" ") + atom_name + std::string("  ");
-                              if (l == 2) new_atom_name = atom_name + std::string("  ");
-                              if (l == 3) new_atom_name = atom_name + std::string(" ");
+                              if (l == 2) new_atom_name = std::string(" ") + atom_name + std::string(" ");
+                              if (l == 3) new_atom_name = std::string(" ") + atom_name;
+                              if (at->isMetal())
+                                 if (l == 2)
+                                    new_atom_name = atom_name + std::string("  ");
                               if (l == 1 || l == 2 || l == 3) {
                                  at->SetAtomName(new_atom_name.c_str());
                               }
