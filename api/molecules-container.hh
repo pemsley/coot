@@ -3372,6 +3372,25 @@ public:
                                            const nanobind::dict &key_value_pairs);
 #endif
 
+   //! Predict nucleic acid phosphate, sugar and base positions using nucleofind
+   //!
+   //! nucleofind is run as an external program (it is available in CCP4), so it needs
+   //! to be in the PATH.
+   //!
+   //! @param mtz_file_name is the name of the mtz file containing the map coefficients
+   //! @param f_col is the name of the amplitude column, e.g. "FWT"
+   //! @param phi_col is the name of the phase column, e.g. "PHWT"
+   //! @param output_dir_name is the name of the output directory (it will be placed in "coot-nucleofind")
+   //! @param model_type is the nucleofind model, "nano" or "core"
+   //! @param n_threads is the number of threads that nucleofind should use
+   //!
+   //! @return a vector of the map molecule indices for the phosphate, sugar and base
+   //!         predictions (in that order). The vector is empty on failure.
+   std::vector<int> nucleofind(const std::string &mtz_file_name,
+                               const std::string &f_col, const std::string &phi_col,
+                               const std::string &output_dir_name,
+                               const std::string &model_type, int n_threads);
+
    // -------------------------------- Coordinates validation ------------------------------
    //! \name Coordinates Validation
 

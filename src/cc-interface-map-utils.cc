@@ -435,6 +435,15 @@ void servalcat_refine_xray_with_keywords_async(int imol, int imol_map, const std
    g.servalcat_refine_xray_with_keywords_async(imol, imol_map, output_prefix, keyword_pairs_json);
 }
 
+//! Use NucleoFind to predict nucleic acid phosphate, sugar and base positions
+//! (asynchronous/non-blocking).
+//!
+void nucleofind_async(int imol_map, const std::string &model_type) {
+
+   graphics_info_t g;
+   g.nucleofind_async(imol_map, model_type);
+}
+
 
 
 #include "c-interface-python.hh" // because we use display_python().
