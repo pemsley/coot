@@ -155,6 +155,7 @@ namespace pli {
       overlap_of_cation_pi(const clipper::Coord_orth &ligand_pi_point,
 			   const clipper::Coord_orth &cation_atom_point) const;
 
+      // return a vector of (atom-name position) pairs
       std::vector<std::pair<std::string, clipper::Coord_orth> > get_cation_atom_positions(mmdb::Residue *res) const;
       // by search through res_ref
       std::vector<std::pair<std::string, clipper::Coord_orth> >
