@@ -31,6 +31,7 @@ find_package(BLAS)
 find_package(GSL REQUIRED)
 find_package(PNG REQUIRED)
 find_package(GEMMI REQUIRED)
+set_target_properties(gemmi::headers PROPERTIES SYSTEM FALSE)
 find_package(SQLite3 REQUIRED)
 find_package(Threads REQUIRED)
 find_package(Boost COMPONENTS iostreams regex thread serialization REQUIRED)
@@ -769,7 +770,7 @@ add_executable(mmcif-tests ${coot_src}/api/mmcif-tests-main.cc ${coot_src}/api/m
 
 if(HAVE_GEMMI_ACEDRG_INSERT_ROW)
    add_executable(coot-make-acedrg-sqlite ${coot_src}/coot-utils/make-acedrg-sqlite.cc)
-   target_include_directories(coot-make-acedrg-sqlite PRIVATE ${coot_src})
+   target_include_directories(coot-make-acedrg-sqlite PRIVATE ${coot_src} ${MMDB2_INCLUDE_DIR} ${CLIPPER-CORE_INCLUDE_DIR})
    target_link_libraries(coot-make-acedrg-sqlite PUBLIC cootapi SQLite::SQLite3 gemmi::gemmi_cpp)
 
    # Optional build-time generation of the AceDRG sqlite DB into the user's

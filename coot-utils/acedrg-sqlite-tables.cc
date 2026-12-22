@@ -234,8 +234,6 @@ coot::acedrg_sqlite_tables::impl::prefetch_for_molecule(const std::vector<std::t
       if (sqlite3_prepare_v2(db, sql.c_str(), -1, &st, nullptr) != SQLITE_OK)
          throw std::runtime_error(std::string("acedrg-db: prepare bond: ") + sqlite3_errmsg(db));
 
-      std::string key_buf;  key_buf.reserve(512);
-      std::string hybr_buf; hybr_buf.reserve(64);
       int rc = SQLITE_ROW;
       while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
          int ha1 = sqlite3_column_int(st, 0);
@@ -260,8 +258,7 @@ coot::acedrg_sqlite_tables::impl::prefetch_for_molecule(const std::vector<std::t
                                 a1_nb2, a2_nb2, a1_nb, a2_nb,
                                 a1_type_m, a2_type_m, a1_type_f, a2_type_f,
                                 gemmi::CodStats(value, sigma, count),
-                                gemmi::CodStats(value_1d, sigma_1d, count_1d),
-                                key_buf, hybr_buf);
+                                gemmi::CodStats(value_1d, sigma_1d, count_1d));
       }
       if (rc != SQLITE_DONE) {
          std::string err = sqlite3_errmsg(db);
@@ -297,7 +294,6 @@ coot::acedrg_sqlite_tables::impl::prefetch_for_molecule(const std::vector<std::t
       if (sqlite3_prepare_v2(db, sql.c_str(), -1, &st, nullptr) != SQLITE_OK)
          throw std::runtime_error(std::string("acedrg-db: prepare angle: ") + sqlite3_errmsg(db));
 
-      std::string key_buf; key_buf.reserve(1024);
       int rc = SQLITE_ROW;
       while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
          int ha1 = sqlite3_column_int(st, 0);
@@ -328,7 +324,7 @@ coot::acedrg_sqlite_tables::impl::prefetch_for_molecule(const std::vector<std::t
                                  a1_nb2, a2_nb2, a3_nb2,
                                  a1_nb,  a2_nb,  a3_nb,
                                  a1_type, a2_type, a3_type,
-                                 v, s, c, key_buf);
+                                 v, s, c);
       }
       if (rc != SQLITE_DONE) {
          std::string err = sqlite3_errmsg(db);
