@@ -21,6 +21,7 @@
 #include "python-results-container.hh"
 #include "graphics-info.h"
 #include "c-interface.h"
+#include "widget-from-builder.hh"
 
 using json = nlohmann::json;
 
@@ -266,7 +267,7 @@ gint coot_socket_listener_idle_func(gpointer data) {
                 }
             }
 
-            /* -------------- put this in another function ---------- 
+            /* -------------- put this in another function ----------
             PyObject* retAnn = PyObject_GetAttrString(sig, "return_annotation");
             bool has_ret_annot = (retAnn != empty);
 
@@ -859,8 +860,16 @@ gint coot_socket_listener_idle_func(gpointer data) {
    };
 #endif // WINDOWS_MINGW
 
-   std::cout << "listening " << server_listen_count << "..."<< std::endl;
+   // now we have the gui indicator, we don't need this
+   // std::cout << "listening " << server_listen_count << "..."<< std::endl;
    server_listen_count++;
+
+   if (graphics_info_t::use_graphics_interface_flag) {
+      GtkWidget *indicator_label = widget_from_builder("port_listening_indicator_label");
+      if (indicator_label)
+         if (! gtk_widget_get_visible(indicator_label))
+            gtk_widget_set_visible(indicator_label, TRUE);
+   }
 
 #ifdef WINDOWS_MINGW
    // If no active client connection, accept one non-blockingly
