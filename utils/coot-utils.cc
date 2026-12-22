@@ -1038,13 +1038,73 @@ coot::package_data_dir() {
 }
 
 // Use this to find things in $prefix/share/RDKit
+//
+// The RDKit is not necessarily installed in Coot's own prefix - it is not with Homebrew
+// or conda - so use the prefix in which the build system found it, when we were given
+// one (RDKIT_PREFIX), and fall back to Coot's prefix when we were not (an autobuild,
+// where the two are the same).
+//
 std::string
 coot::rdkit_package_data_dir() {
 
+#ifdef RDKIT_PREFIX
+   {
+      std::filesystem::path p(RDKIT_PREFIX);
+      std::filesystem::path r = p / "share" / "RDKit";
+      if (std::filesystem::exists(r))
+         return r.string();
+   }
+#endif
+
    std::string p = package_data_dir();
-   std::string d = util::file_name_directory(p);
-   std::string r = d + "/RDKit"; // maybe append_dir_file need to be moved to utils?
+   std::string d = util::file_name_directory(p); // this keeps the trailing "/"
+   if (! d.empty())
+      if (d.back() == '/')
+         d.erase(d.size() - 1); // as prefix_dir() does
+   std::string r = util::append_dir_dir(d, "RDKit");
    return r;
+}
+
+// Find RDKit's chemical-feature definitions file, BaseFeatures.fdef. See the header for
+// the places that are looked in.
+//
+// @return the file name, or the empty string if it was not found.
+//
+std::string
+coot::rdkit_base_features_file_name() {
+
+   std::string fn = "BaseFeatures.fdef";
+
+   if (std::filesystem::exists(fn))
+      return fn;
+
+   // these environment variables name the file itself, not the directory that holds it.
+   // COOT_CHEMICAL_FEATURES_DEF is the older name - both are accepted so that it does
+   // not matter which of them the user has set.
+   std::vector<std::string> env_var_names = { "RDKIT_BASEFEATURES", "COOT_CHEMICAL_FEATURES_DEF" };
+   for (const auto &env_var_name : env_var_names) {
+      const char *e = getenv(env_var_name.c_str());
+      if (e) {
+         if (std::filesystem::exists(e))
+            return std::string(e);
+         std::cout << "WARNING:: " << env_var_name << " is set to \"" << e
+                   << "\" which does not exist" << std::endl;
+      }
+   }
+
+   std::vector<std::string> dirs;
+   const char *rdbase = getenv("RDBASE"); // the RDKit's own environment variable
+   if (rdbase)
+      dirs.push_back(util::append_dir_dir(std::string(rdbase), "Data"));
+   dirs.push_back(util::append_dir_dir(rdkit_package_data_dir(), "Data"));
+
+   for (const auto &dir : dirs) {
+      std::string full_name = util::append_dir_file(dir, fn);
+      if (std::filesystem::exists(full_name))
+         return full_name;
+   }
+
+   return std::string();
 }
 
 // if you can try to get the directoy dir in this directory.

@@ -125,6 +125,19 @@ endif()
 find_package(RDKit CONFIG COMPONENTS RDGeneral REQUIRED)
 set(RDKit_libs_for_libcootapi RDKit::rdkit_base RDKit::Descriptors RDKit::DistGeomHelpers RDKit::PartialCharges RDKit::ForceFieldHelpers RDKit::ForceField RDKit::Optimizer RDKit::MolDraw2D  RDKit::MolChemicalFeatures)
 
+# Where is the RDKit's own data (BaseFeatures.fdef, for the chemical features)?
+# coot::rdkit_package_data_dir() used to assume that the RDKit is installed in Coot's
+# own prefix, which it is for an autobuild but not for Homebrew or conda. So pass it
+# the prefix that find_package() used. RDKit_DIR is <rdkit-prefix>/lib/cmake/rdkit
+# (or lib64/, or share/cmake/RDKit) - three directories up in each case.
+get_filename_component(RDKit_prefix "${RDKit_DIR}/../../.." ABSOLUTE)
+if(EXISTS "${RDKit_prefix}/share/RDKit/Data/BaseFeatures.fdef")
+   add_definitions(-DRDKIT_PREFIX="${RDKit_prefix}")
+   message("-- RDKit data dir: ${RDKit_prefix}/share/RDKit/Data")
+else()
+   message("-- No RDKit data dir below ${RDKit_prefix} - the chemical features will need $RDKIT_BASEFEATURES")
+endif()
+
 # Was the RDKit built with its Cairo drawing support (MolDraw2DCairo)?
 # RDKit records that in RDGeneral/RDConfig.h as RDK_BUILD_CAIRO_SUPPORT.
 # Coot's own flag for it is RDKIT_HAS_CAIRO_SUPPORT (PNG depictions, e.g.

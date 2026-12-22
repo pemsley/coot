@@ -153,23 +153,6 @@ cfc::chemical_feature_clustering(const std::vector<cfc::input_info_t> &mol_infos
       return waters;
    };
 
-   // Look for BaseFeatures.fdef in the current directory, then the file named by
-   // RDKIT_BASEFEATURES, then $prefix/share/RDKit/Data/BaseFeatures.fdef.
-   // Return the empty string if it was not found.
-   auto find_feature_definitions_file = [] () {
-      std::string fn = "BaseFeatures.fdef";
-      if (coot::file_exists(fn)) return fn;
-      const char *e = getenv("RDKIT_BASEFEATURES");
-      if (e) {
-         if (coot::file_exists(e)) return std::string(e);
-         logger.log(log_t::WARNING, {"RDKIT_BASEFEATURES file", std::string(e), "not found"});
-      }
-      std::string data_dir = coot::util::append_dir_dir(coot::rdkit_package_data_dir(), "Data");
-      std::string p = coot::util::append_dir_file(data_dir, fn);
-      if (coot::file_exists(p)) return p;
-      return std::string();
-   };
-
    auto chemical_features = [] (mmdb::Residue *residue_p,
                                 int imol,
                                 int imol_enc,
@@ -665,10 +648,11 @@ cfc::chemical_feature_clustering(const std::vector<cfc::input_info_t> &mol_infos
 
    // the feature factory is made once, rather than for every ligand
    std::unique_ptr<RDKit::MolChemicalFeatureFactory> factory;
-   std::string feature_data_file_name = find_feature_definitions_file();
+   std::string feature_data_file_name = coot::rdkit_base_features_file_name();
    if (feature_data_file_name.empty()) {
       logger.log(log_t::ERROR, logging::function_name_t(__FUNCTION__),
-                 "BaseFeatures.fdef not found (looked in the current directory, RDKIT_BASEFEATURES and",
+                 "BaseFeatures.fdef not found (looked in the current directory, $RDKIT_BASEFEATURES,",
+                 "$COOT_CHEMICAL_FEATURES_DEF, $RDBASE/Data and",
                  coot::rdkit_package_data_dir() + "/Data)");
    } else {
       std::string feature_data_string = file_to_string(feature_data_file_name);

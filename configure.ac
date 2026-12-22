@@ -434,6 +434,20 @@ else
    AC_MSG_NOTICE([RDKit has no Cairo support - PNG depictions (e.g. write_png()) are disabled])
 fi
 
+dnl Where is the RDKit's own data (BaseFeatures.fdef, for the chemical features)?
+dnl coot::rdkit_package_data_dir() used to assume that the RDKit is installed in Coot's
+dnl own prefix, which it is for an autobuild but not for Homebrew or conda. So tell it
+dnl the prefix that we found the RDKit in. Only utils/coot-utils.cc needs this define.
+AC_MSG_CHECKING([for the RDKit data dir])
+if test -f "$rdkit_install_dir/share/RDKit/Data/BaseFeatures.fdef" ; then
+   RDKIT_PREFIX_CXXFLAGS="-DRDKIT_PREFIX='\"$rdkit_install_dir\"'"
+   AC_MSG_RESULT([$rdkit_install_dir/share/RDKit/Data])
+else
+   RDKIT_PREFIX_CXXFLAGS=
+   AC_MSG_RESULT([not found below $rdkit_install_dir - the chemical features will need \$RDKIT_BASEFEATURES])
+fi
+AC_SUBST(RDKIT_PREFIX_CXXFLAGS)
+
 # test here for presence of coordgen in the RDKit.
 # To clarify, this is not related to how to configure Coot, it is related to how the RDKit was configured (and linked).
 # We need to clarify that so that Coot can be linked correctly.
