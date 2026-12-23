@@ -16,17 +16,8 @@
 
 """Custom context tools for the assistant: live queries, not actions.
 
-These are :func:`~coot_commands.tools.custom_tool` handlers - always offered to
-the model, unlike the retrieval-filtered commands - that let it read Coot's
-current state so it can resolve what the user *means* before acting.  The
-motivating case: the user says "refine here" or "what's this residue?"; the
-model calls :func:`get_active_residue` to learn the residue at the centre of
-the screen, then acts on it.
-
 Importing this module registers the tools (it is imported by the package
-``__init__``).  Add a query here and it becomes available to the assistant with
-no other wiring.  They run wherever ``execute_tool`` runs - in-process, or
-inside a live Coot over the socket - so the values are always current.
+``__init__``).
 """
 
 from __future__ import annotations

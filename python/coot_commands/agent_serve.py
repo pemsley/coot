@@ -16,12 +16,9 @@
 
 """Run the agent as a subprocess that Coot's Assistant tab drives.
 
-This is the process Coot spawns for the Assistant tab.  It reads one request
-per line from ``stdin`` and writes newline-delimited JSON *events* to
-``stdout``, so the GUI can stream progress without ever blocking on the slow
-model calls (those happen here, in this separate process).  Tool calls are
-executed back in the live Coot over its socket
-(:mod:`coot_commands.socket_client`), which runs them on Coot's main thread.
+Reads one request per line from ``stdin`` and writes newline-delimited JSON
+*events* to ``stdout``.  Tool calls are executed back in the live Coot over its
+socket (:mod:`coot_commands.socket_client`).
 
 Protocol
 --------
@@ -41,9 +38,9 @@ Events (one JSON object per line on stdout)::
     {"type": "error",     "message": "..."}
     {"type": "done"}                        # one per request, always last
 
-The port to reach Coot comes from ``COOT_RPC_PORT`` (Coot sets it when it
-spawns us); the model and endpoints come from the same ``COOT_AGENT_*`` /
-``COOT_EMBED_*`` environment as the standalone CLI.
+The port to reach Coot comes from ``COOT_RPC_PORT``; the model and endpoints
+come from the same ``COOT_AGENT_*`` / ``COOT_EMBED_*`` environment as the
+standalone CLI.
 """
 
 from __future__ import annotations
@@ -61,7 +58,7 @@ from coot_commands.socket_client import CootSocketClient, make_socket_executor
 
 
 def _emit(out: TextIO, event: Dict[str, Any]) -> None:
-    """Write one JSON event as a line and flush (the GUI reads line by line)."""
+    """Write one JSON event as a line and flush."""
     out.write(json.dumps(event) + "\n")
     out.flush()
 
@@ -78,7 +75,7 @@ def _parse_request(line: str):
     try:
         parsed = json.loads(line)
     except json.JSONDecodeError:
-        return ("text", line)  # tolerate a bare, unquoted request line
+        return ("text", line)
     if isinstance(parsed, dict):
         if parsed.get("reset"):
             return ("reset", None)
@@ -92,11 +89,7 @@ def _parse_request(line: str):
 
 
 def _probe_ollama(timeout: float = 2.0):
-    """Check the model server is reachable; return ``(ok, detail)``.
-
-    A GET to the server root is enough - Ollama answers it, and any HTTP
-    response (even an error status) proves the server is up.
-    """
+    """Check the model server is reachable; return ``(ok, detail)``."""
     from coot_commands.agent import DEFAULT_URL, _normalise_chat_url
     url = _normalise_chat_url(os.environ.get("COOT_AGENT_URL", DEFAULT_URL))
     parts = urlparse(url)
@@ -106,7 +99,7 @@ def _probe_ollama(timeout: float = 2.0):
             resp.read(64)
         return True, ""
     except urllib.error.HTTPError as e:
-        return True, f"HTTP {e.code}"  # the server responded, so it is reachable
+        return True, f"HTTP {e.code}"
     except Exception as e:  # noqa: BLE001 - any failure means unreachable
         return False, str(e)
 
@@ -117,7 +110,7 @@ def _startup_status(client: CootSocketClient) -> Dict[str, Any]:
     model = os.environ.get("COOT_AGENT_MODEL", DEFAULT_MODEL)
     rpc_ok, rpc_detail = True, ""
     try:
-        client.connect()  # also warms the connection reused for tool calls
+        client.connect()
     except Exception as e:  # noqa: BLE001
         rpc_ok, rpc_detail = False, str(e)
     ollama_ok, ollama_detail = _probe_ollama()
@@ -129,9 +122,7 @@ def _startup_status(client: CootSocketClient) -> Dict[str, Any]:
 def _context_stats(conversation: list) -> Dict[str, Any]:
     """Approximate how much context the running conversation is using.
 
-    We have no tokenizer here, so tokens are estimated at ~4 characters each
-    over the serialised messages - enough for a GUI "how full is the context"
-    indicator, labelled as approximate.
+    Tokens are estimated at ~4 characters each.
     """
     return {"messages": len(conversation),
             "approx_tokens": max(0, len(json.dumps(conversation)) // 4)}
@@ -143,11 +134,9 @@ def serve(stdin: TextIO, stdout: TextIO, *,
     """Read requests from *stdin*, stream events to *stdout*, until EOF.
 
     A single *conversation* is threaded across requests for the life of the
-    process, so the agent remembers earlier turns (a ``{"reset": true}`` line
-    starts a new one).  *client* is injectable for testing; by default a real
-    socket client to Coot is created (connecting lazily on the first tool call).
-    On start it emits a ``status`` event (RPC + model reachability) for the GUI
-    readiness indicator, unless *startup_status* is false.
+    process (a ``{"reset": true}`` line starts a new one).  On start it emits a
+    ``status`` event (RPC + model reachability), unless *startup_status* is
+    false.
     """
     client = client or CootSocketClient()
     execute = make_socket_executor(client)

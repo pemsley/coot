@@ -14,23 +14,11 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
 # Lesser General Public License for more details.
 
-"""Dry-run a command line against the registry without running Coot.
-
-Answers the two questions you actually have while writing a pattern:
-
-* **Which command wins?**  ``dispatch`` runs the *first* registered
-  pattern that matches, so this shows that command, the arguments it would
-  be called with, and where it lives.
-* **Is anything shadowing it?**  It also lists every *other* command whose
-  pattern matches the same input.  Those are unreachable for this input
-  (the first one wins) - a classic cause of "my new command never fires".
-
-It never calls the handler, so it is safe to run outside Coot::
+"""Dry-run a command line against the registry without running Coot::
 
     python3 -m coot_commands.try "refine chain A"
 
-With no argument it reads lines from stdin, so you can pipe or type several
-inputs to probe.
+With no argument it reads lines from stdin.
 """
 
 from __future__ import annotations
@@ -62,14 +50,13 @@ def _format_call(cmd: Command, groups: dict) -> str:
 def matches(text: str) -> List[Tuple[Command, dict]]:
     """Every command whose pattern matches *text*, in registration order.
 
-    The first entry is the one ``dispatch`` would run; the rest are
-    shadowed for this input.  Each is paired with the captured groups
-    (``match.groupdict()``) it would pass to its handler.
+    The first entry is the one ``dispatch`` would run.  Each is paired with
+    the captured groups it would pass to its handler.
     """
     norm = normalise(text)
     found = []
     for cmd in all_commands():
-        m = cmd.regex.match(norm)
+        m = cmd.match(norm)
         if m:
             found.append((cmd, m.groupdict()))
     return found
@@ -106,7 +93,6 @@ def main(argv: Optional[List[str]] = None) -> int:
     if argv:
         print(explain(" ".join(argv)))
         return 0
-    # No argument: treat each stdin line as an input to probe.
     for raw in sys.stdin:
         line = raw.strip()
         if not line:

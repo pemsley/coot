@@ -161,6 +161,16 @@ def test_display(s: Session) -> None:
     check(coot.map_is_displayed(s.map) == 0, "hide map", "still displayed")
     run(f"show map {s.map}")
     check(coot.map_is_displayed(s.map) == 1, "show map", "not displayed")
+    run("hide maps")
+    check(coot.map_is_displayed(s.map) == 0 and coot.map_is_displayed(s.diff_map) == 0,
+          "hide maps", "a map is still displayed")
+    run("show maps")
+    check(coot.map_is_displayed(s.map) == 1 and coot.map_is_displayed(s.diff_map) == 1,
+          "show maps", "a map is not displayed")
+    run("hide models")
+    check(coot.mol_is_displayed(s.model) == 0, "hide models", "still displayed")
+    run("show models")
+    check(coot.mol_is_displayed(s.model) == 1, "show models", "not displayed")
     check(ran_ok("show environment"), "show environment")
     check(ran_ok("hide environment"), "hide environment")
 
@@ -210,7 +220,10 @@ def test_refinement(s: Session) -> None:
     check(ran_ok(f"refine {s.chain} {s.res(0)} to {s.res(2)}"), "refine range")
     check(ran_ok(f"refine {s.chain} {s.res(3)}"), "refine residue")
     check(ran_ok(f"backrub {s.chain} {s.res(4)}"), "backrub")
-    check(ran_ok(f"refine sphere {s.chain} {s.res(5)}"), "refine sphere")
+    check(ran_ok(f"refine sphere around {s.chain} {s.res(5)}"), "refine sphere")
+    check(ran_ok("refine sphere"), "refine sphere (active residue)")
+    check(ran_ok(f"refine {s.chain}/{s.res(0)} and {s.chain}/{s.res(4)}"), "refine scattered residues")
+    check("confirm" in run(f"regularise chain {s.chain}"), "large regularise asks to confirm")
     # Bare form must fall back to the active residue, not error out.
     run(f"go to {s.chain} {s.res(3)}")
     check(ran_ok("backrub rotamer"), "backrub (active residue)")
@@ -221,15 +234,15 @@ def test_model_editing(s: Session) -> None:
     coot.set_imol_refinement_map(s.map)
     check(ran_ok(f"autofit {s.chain} {s.res(2)}"), "autofit")
     r_mut = s.res(6)
-    run(f"mutate residue {s.chain} {r_mut} to ALA")
+    run(f"replace {s.chain}/{r_mut} with ALA")
     check(coot.does_residue_exist_p(s.model, s.chain, r_mut, "") == 1,
-          "mutate (residue kept)")
+          "replace with ALA (residue kept)")
     check(ran_ok(f"add altconf {s.chain} {s.res(7)}"), "add altconf")
     check(ran_ok(f"pepflip {s.chain} {s.res(1)}"), "pepflip")
     check(ran_ok(f"add OXT to {s.chain}/{s.last_resno}"), "add OXT")
     r_del = s.res(9)
     exists_before = coot.does_residue_exist_p(s.model, s.chain, r_del, "") == 1
-    run(f"delete residue {s.chain} {r_del}")
+    run(f"delete residue {s.chain}/{r_del}")
     gone = coot.does_residue_exist_p(s.model, s.chain, r_del, "") == 0
     check(exists_before and gone, "delete residue",
           f"before={exists_before} gone={gone}")

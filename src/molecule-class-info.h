@@ -2584,7 +2584,7 @@ public:        //                      public
 			  const std::vector<std::string> &all_altconfs,
 			  atom_selection_container_t residue_mol,
 			  short int use_residue_mol_flag);
-   void split_residue_then_rotamer(mmdb::Residue *residue, const std::string &altconf,
+   std::string split_residue_then_rotamer(mmdb::Residue *residue, const std::string &altconf,
 				   const std::vector<std::string> &all_altconfs,
 				   atom_selection_container_t residue_mol,
 				   short int use_residue_mol_flag);

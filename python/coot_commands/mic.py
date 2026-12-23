@@ -21,8 +21,8 @@ Protocol (one JSON object per line on stdout):
     {"type": "audio", "data": "..."}   — base64-encoded 16 kHz mono WAV, ready to send
     {"type": "error", "message": "..."}
 
-Records until a period of silence is detected or the maximum duration is
-reached.  Requires ``sounddevice`` and ``numpy`` (pip install sounddevice numpy).
+Records until silence or the maximum duration.  Requires ``sounddevice`` and
+``numpy``.
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ def _record(samplerate: int = SAMPLERATE,
     import numpy as np
     import sounddevice as sd
 
-    chunk_s = 0.1                              # 100 ms chunks
+    chunk_s = 0.1
     chunk_frames = int(samplerate * chunk_s)
     max_chunks = int(max_duration / chunk_s)
     silence_chunks_needed = int(silence_duration / chunk_s)
@@ -80,7 +80,7 @@ def _to_wav_b64(samples, samplerate: int = SAMPLERATE) -> str:
     buf = io.BytesIO()
     with wave.open(buf, "wb") as wf:
         wf.setnchannels(1)
-        wf.setsampwidth(2)          # int16 = 2 bytes per sample
+        wf.setsampwidth(2)
         wf.setframerate(samplerate)
         wf.writeframes(samples.flatten().tobytes())
     return base64.b64encode(buf.getvalue()).decode("ascii")

@@ -18,9 +18,7 @@
 
 Commands must NOT use the legacy Python GUI helpers (``coot_gui`` /
 ``interesting_things_gui``): those import ``gi.repository.Gtk``, which fails
-to initialise in Coot's embedded interpreter. The functions here call the
-C++ GTK4 dialogs exposed on the ``coot`` module instead, which work. Every
-call is best-effort and never raises, so GUI feedback can't break a command.
+to initialise in Coot's embedded interpreter.
 """
 
 from __future__ import annotations

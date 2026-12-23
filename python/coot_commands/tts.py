@@ -16,17 +16,14 @@
 
 """Speak a line of text aloud with a local Piper (onnxruntime) neural voice.
 
-Coot's Assistant tab spawns this as a subprocess to read the agent's final
-answer out loud, in place of the macOS ``say`` command.  The text is passed as
-the first command-line argument (falling back to stdin), synthesised entirely
-offline with Piper, and played through the default output device.  The process
-runs until playback finishes, or until Coot force-exits it to interrupt speech.
+The text is passed as the first command-line argument (falling back to stdin).
+The process runs until playback finishes, or until Coot force-exits it to
+interrupt speech.
 
-Errors are reported as a single JSON line on stdout so the GUI can surface them
+Errors are reported as a single JSON line on stdout
 (``{"type": "error", "message": "..."}``); success is silent.  Requires
-``piper-tts`` and ``sounddevice`` (pip install piper-tts sounddevice).  The
-voice model is chosen by ``COOT_PIPER_VOICE`` (path to a ``.onnx`` file),
-defaulting to ``~/.local/share/coot/piper/en_GB-northern_english_male-medium.onnx``.
+``piper-tts`` and ``sounddevice``.  The voice model is chosen by
+``COOT_PIPER_VOICE`` (path to a ``.onnx`` file).
 """
 
 from __future__ import annotations

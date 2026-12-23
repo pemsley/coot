@@ -3303,6 +3303,8 @@ graphics_info_t::update_environment_graphics_object(int atom_index, int imol) {
 
    environment_object_bonds_box = molecules[imol].make_environment_bonds_box(atom_index, geom_p);
 
+   if (glareas.empty()) return;
+
    gtk_gl_area_attach_buffers(GTK_GL_AREA(graphics_info_t::glareas[0]));
    mesh_for_environment_distances.init(environment_object_bonds_box, background_is_black_p());
 
@@ -4533,6 +4535,7 @@ graphics_info_t::apply_undo() {
    // use (class) enum for the return value?
    int umol = Undo_molecule(coot::UNDO); // return -2 on uncertainty. Return -1 on "unset"/nothing
    if (umol == -2) {
+      state = -2;
       if (use_graphics_interface_flag) {
 
          // GtkWidget *dialog = create_undo_molecule_chooser_dialog();
@@ -4588,7 +4591,7 @@ graphics_info_t::apply_undo() {
                std::string s = "WARNING:: Changing to Undo molecule";
                add_status_bar_text(s);
             }
-            apply_undo();       // find another molecule to undo
+            state = apply_undo();       // find another molecule to undo
          }
       }
    }

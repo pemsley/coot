@@ -32,6 +32,7 @@
 
 #include "cc-interface.hh"
 #include "graphics-info.h"
+#include "gtk-manual.hh"
 #include "coot-utils/pdbqt.hh"   // pdbqt::get_scores for the single-model-view status text
 
 #include "c-interface.h"
@@ -226,6 +227,8 @@ void set_draw_mesh(int imol, int mesh_index, short int state) {
       int size = graphics_info_t::molecules[imol].meshes.size();
       if (mesh_index >= 0 && mesh_index < size) {
          graphics_info_t::molecules[imol].meshes[mesh_index].set_draw_this_mesh(state);
+         if (is_valid_model_molecule(imol))
+            update_display_control_mesh_toggles(imol);
          graphics_info_t::graphics_draw();
       }
    }

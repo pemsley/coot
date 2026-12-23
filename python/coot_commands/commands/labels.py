@@ -28,12 +28,13 @@ except ImportError:
     coot = None
 
 
-CATEGORY = "Labels"
+CATEGORY = "Look"
 
 
-@command(r"(?:clear|remove) (?:all )?labels",
-         examples=["clear labels", "remove all labels"],
-         category=CATEGORY)
+@command(template="clear [all] labels",
+         examples=["clear labels", "clear all labels"],
+         category=CATEGORY,
+         synonyms={"clear": ["remove"]})
 def clear_labels(**_: Optional[str]) -> str:
     """Remove all atom labels."""
     if coot is not None:

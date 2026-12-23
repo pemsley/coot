@@ -16,25 +16,9 @@
 
 """Pick the commands relevant to a request, so the model sees few tools.
 
-The bridge (:mod:`coot_commands.tools`) can emit all ~90 commands as tools,
-but a small local model chooses far more reliably from a dozen than from
-ninety.  This module ranks the commands by semantic similarity to the
-user's request and returns the top few names, which
-:func:`coot_commands.tools.command_tools` then narrows to via its *names*
-argument.
-
-Ranking uses text embeddings from a local, Ollama-style endpoint
-(``/api/embed``, default model ``embeddinggemma`` - a ~300 MB pull;
-override with ``COOT_EMBED_MODEL``).
-Each command is embedded once from a short document built out of its name,
-help, examples, category and notes; the query is embedded per request; we
-return the commands with the highest cosine similarity.  Embeddings are
-memoised for the process, so only the first request pays to embed the
-command set.
-
-As with :mod:`coot_commands.agent`, the embedding transport is injectable
-(:class:`ToolRetriever` takes an *embed_fn*), so the ranking logic is
-testable without a model server, and only the standard library is used.
+Ranks the commands by semantic similarity to the user's request, with text
+embeddings from a local, Ollama-style endpoint (``/api/embed``, default model
+``embeddinggemma``; override with ``COOT_EMBED_MODEL``).
 """
 
 from __future__ import annotations
@@ -52,28 +36,15 @@ DEFAULT_EMBED_URL = "http://localhost:11434/api/embed"
 DEFAULT_EMBED_MODEL = "embeddinggemma"
 
 # embeddinggemma is trained with task-specific prompt prefixes and scores poorly
-# without them: it embeds a *query* and a *document* asymmetrically, so the same
-# text must be prefixed differently on each side. For retrieval Google specifies
-# "task: search result | query: " for the query and "title: none | text: " for
-# each document. Applying these turns fuzzy near-misses into confident hits (e.g.
-# "Oh no! Go to A 89" then actually surfaces go_to_residue). They are specific to
-# embeddinggemma, so default_retriever() only applies them for that model; a
-# different embedder gets no prefix (or override via the env vars below).
+# without them: it embeds a *query* and a *document* asymmetrically.
 EMBEDDINGGEMMA_QUERY_PREFIX = "task: search result | query: "
 EMBEDDINGGEMMA_DOCUMENT_PREFIX = "title: none | text: "
 
-# Embed a batch of texts -> one vector per text.
 EmbedFn = Callable[[Sequence[str]], List[List[float]]]
 
 
 def command_document(cmd: Command) -> str:
-    """The text embedded to represent a command for retrieval.
-
-    Bundles every scrap of natural language the command carries - help,
-    example phrasings, category and notes - since domain terms a user might
-    use ("H-bond", "rotamer", "blur") often live in the notes rather than the
-    one-line help.
-    """
+    """The text embedded to represent a command for retrieval."""
     parts = [cmd.name.replace("_", " "), cmd.help_text or cmd.description]
     if cmd.examples:
         parts.append("Examples: " + "; ".join(cmd.examples))
@@ -102,12 +73,7 @@ def cosine(a: Sequence[float], b: Sequence[float]) -> float:
 
 
 def _normalise_embed_url(url: str) -> str:
-    """Accept a full endpoint or just a base, and return the embed endpoint.
-
-    POSTing to the Ollama base URL returns 405 Method Not Allowed, so we
-    tolerate a base or a ``.../api`` root and append the ``/api/embed`` path,
-    and strip a trailing slash (which otherwise redirects).
-    """
+    """Accept a full endpoint or just a base, and return the embed endpoint."""
     url = url.rstrip("/")
     if url.endswith("/api/embed"):
         return url
@@ -131,8 +97,7 @@ def ollama_embed(texts: Sequence[str], *,
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             body = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
-        # Surface the server's reason (e.g. "model 'x' not found") rather than a
-        # bare status code; this message reaches the agent's fallback log.
+        # Surface the server's reason rather than a bare status code.
         detail = e.read().decode("utf-8", "replace").strip()
         raise RuntimeError(
             f"embed request to {url} with model {model!r} failed "
@@ -146,10 +111,6 @@ class ToolRetriever:
     *documents* maps a name to its text; *embed_fn* embeds a batch of texts.
     Document embeddings are computed lazily on the first :meth:`select` and
     cached for the retriever's lifetime.
-
-    *query_prefix* / *document_prefix* are prepended to the query and to each
-    document before embedding, for embedders (like embeddinggemma) that expect
-    task-specific prompt prefixes; both default to empty (symmetric embedding).
     """
 
     def __init__(self, documents: Dict[str, str], embed_fn: EmbedFn,
@@ -168,13 +129,7 @@ class ToolRetriever:
                 [self.document_prefix + self.documents[n] for n in self._names])
 
     def select_scored(self, query: str, k: int) -> List[tuple[str, float]]:
-        """The *k* best ``(name, cosine similarity)`` pairs for *query*.
-
-        The scores matter where a caller needs to know not just which
-        documents rank highest but whether any of them is actually relevant -
-        see :func:`coot_commands.playbooks.select_playbooks`, which drops
-        everything below a floor rather than always returning its top few.
-        """
+        """The *k* best ``(name, cosine similarity)`` pairs for *query*."""
         self._ensure_embedded()
         query_vec = self.embed_fn([self.query_prefix + query])[0]
         scored = [(name, cosine(query_vec, vector))
@@ -187,20 +142,15 @@ class ToolRetriever:
         return [name for name, _ in self.select_scored(query, k)]
 
 
-# Process-wide default retriever over the registry, embedded via Ollama.  Built
-# lazily so importing this module never touches the network.
+# Built lazily so importing this module never touches the network.
 _default_retriever: Optional[ToolRetriever] = None
 
 
 def default_prefixes() -> tuple[str, str]:
     """The (query, document) prefixes for the configured embed model.
 
-    embeddinggemma needs its task prefixes to rank well; other models get none.
     Either can be overridden with ``COOT_EMBED_QUERY_PREFIX`` /
     ``COOT_EMBED_DOC_PREFIX`` (set them to empty strings to disable).
-
-    Public because :mod:`coot_commands.playbooks` builds a second retriever
-    over its own corpus and must embed it the same way this one does.
     """
     model = os.environ.get("COOT_EMBED_MODEL", DEFAULT_EMBED_MODEL)
     if "embeddinggemma" in model.lower():

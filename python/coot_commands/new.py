@@ -14,28 +14,12 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
 # Lesser General Public License for more details.
 
-"""Scaffold a new command from a pattern and examples.
-
-Writing the boilerplate by hand is the tedious part: the licence header, the
-``import`` lines, and a handler signature whose parameters exactly match the
-pattern's named groups (with the optional ones defaulting to ``None``).  This
-helper does that for you.
-
-It derives the signature *from the examples*: it matches each example against
-the pattern, and a named group that is ``None`` in any example is treated as
-optional (``= None``), the rest as required.  So give at least one example that
-omits each optional argument and the signature comes out right.
-
-Run it interactively::
+"""Scaffold a new command from a pattern and examples::
 
     python3 -m coot_commands.new
 
-It prints a ready-to-paste ``@command`` block.  If you name a command *file*
-that does not exist yet, it offers to create it (header + imports + the stub)
-and reminds you to add it to ``python/Makefile.am``.  It never edits an
-existing file - appending blindly would put a specific pattern *after* the
-general ones and get it shadowed (see ordering in ``doc/writing-commands.md``),
-so for an existing file it prints the block for you to place by hand.
+It never edits an existing file - appending blindly would put a specific
+pattern *after* the general ones and get it shadowed.
 """
 
 from __future__ import annotations
@@ -98,8 +82,7 @@ def signature(pattern: str, examples: List[str]) -> str:
     """Build the handler parameter list for *pattern* from its *examples*.
 
     A named group is optional (``name=None``) if it fails to participate in
-    at least one example match; otherwise it is required.  Groups that never
-    appear in any successful match are assumed optional, to be safe.
+    at least one example match.  If no example matches, all are optional.
     """
     names = group_names(pattern)
     if not names:
@@ -134,7 +117,6 @@ def stub(name: str, pattern: str, examples: List[str],
             f'         category=CATEGORY,']
     if notes:
         deco.append(f'         notes={notes!r},')
-    # Drop trailing comma on the last kwarg, close the call.
     deco[-1] = deco[-1].rstrip(",") + ")"
 
     sig = signature(pattern, examples)
@@ -189,7 +171,6 @@ def interactive() -> int:
     help_text = _prompt("One-line help")
     notes = _prompt("Notes (optional, longer prose for the docs)")
 
-    # Validate the examples up front - the same check the test suite enforces.
     regex = re.compile(pattern, re.IGNORECASE)
     bad = [e for e in examples if not regex.match(normalise(e))]
     if bad:

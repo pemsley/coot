@@ -16,14 +16,6 @@
 
 """Run the figure agent as a subprocess that Coot's Figure tab drives.
 
-This mirrors :mod:`coot_commands.agent_serve`: Coot spawns this process for
-the Figure tab, writes one request per line to ``stdin`` and reads
-newline-delimited JSON *events* from ``stdout``.  The slow multimodal model
-calls happen here; each appearance change and each render is executed back in
-the live Coot over its JSON-RPC socket, on Coot's main thread.
-
-Protocol
---------
 Requests (one JSON object per line on stdin)::
 
     {"goal": "a clean figure of the active model on a dark background"}
@@ -43,11 +35,9 @@ Events (one JSON object per line on stdout)::
     {"type": "error",  "message": "..."}
     {"type": "done"}                     # one per request, always last
 
-The ``image`` paths point at PNGs the loop saves in a shared work directory,
-so the GUI can load and display the current render each iteration.  The port
-to reach Coot comes from ``COOT_RPC_PORT``; the vision backend/model/endpoint
-come from the ``COOT_VISION_*`` / ``ANTHROPIC_API_KEY`` environment (see
-:mod:`coot_commands.figure`).
+The port to reach Coot comes from ``COOT_RPC_PORT``; the vision
+backend/model/endpoint come from the ``COOT_VISION_*`` / ``ANTHROPIC_API_KEY``
+environment.
 """
 
 from __future__ import annotations
@@ -98,7 +88,6 @@ def _parse_request(line: str):
 
 
 def _startup_status(client: CootSocketClient) -> Dict[str, Any]:
-    """Probe the RPC socket and report the configured vision backend/model."""
     from coot_commands.agent import DEFAULT_MODEL
     backend = os.environ.get("COOT_VISION_BACKEND", "ollama").lower()
     model = os.environ.get("COOT_VISION_MODEL", DEFAULT_MODEL)
@@ -117,10 +106,8 @@ def serve(stdin: TextIO, stdout: TextIO, *,
           startup_status: bool = True) -> None:
     """Read goals from *stdin*, stream figure-agent events to *stdout*, until EOF.
 
-    One *conversation* is threaded across goals for the life of the process, so
-    the agent remembers what it already changed (a ``{"reset": true}`` line
-    starts a new figure).  *client* and *save_dir* are injectable for testing;
-    by default a real socket client and a temp directory shared with Coot are used.
+    One *conversation* is threaded across goals for the life of the process
+    (a ``{"reset": true}`` line starts a new figure).
     """
     client = client or CootSocketClient()
     if save_dir is None:

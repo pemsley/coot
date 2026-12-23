@@ -21,7 +21,7 @@ from __future__ import annotations
 from typing import List, Optional
 
 from coot_commands.registry import command
-from coot_commands.types import as_int, describe_molecule, CommandError
+from coot_commands.types import ArgType, as_int, describe_molecule, CommandError
 
 try:
     import coot
@@ -29,7 +29,7 @@ except ImportError:
     coot = None
 
 
-CATEGORY = "Delete"
+CATEGORY = "Files & models"
 
 
 def _all_molecules() -> List[int]:
@@ -43,9 +43,7 @@ def _all_molecules() -> List[int]:
 def _close_one(imol: int, kind: Optional[str]) -> str:
     """Close one molecule, checking it is of the expected *kind* if given.
 
-    *kind* is "map", "model" or None (either).  We check before closing so
-    "delete map 0" on a model reports the mismatch rather than silently
-    closing the wrong thing.
+    *kind* is "map", "model" or None (either).
     """
     if coot is None:
         return f"Deleted {kind or 'molecule'} {imol}"
@@ -62,27 +60,33 @@ def _close_one(imol: int, kind: Optional[str]) -> str:
     return f"Deleted {label}"
 
 
-@command(r"(?:delete|close|remove) map (?P<imol>\d+)",
-         examples=["delete map 1", "close map 1"],
+@command(template="delete map {imol=\\d+}",
+         examples=["delete map 1"],
          category=CATEGORY,
+         arg_types={"imol": ArgType.MAP},
+         synonyms={"delete": ["close", "remove"]},
          notes="Closes the given map, freeing its molecule number.")
 def delete_map(imol: str) -> str:
     """Delete (close) a map."""
     return _close_one(as_int(imol, "map number"), "map")
 
 
-@command(r"(?:delete|close|remove) model (?P<imol>\d+)",
-         examples=["delete model 0", "close model 0"],
+@command(template="delete model {imol=\\d+}",
+         examples=["delete model 0"],
          category=CATEGORY,
+         arg_types={"imol": ArgType.MODEL},
+         synonyms={"delete": ["close", "remove"]},
          notes="Closes the given model, freeing its molecule number.")
 def delete_model(imol: str) -> str:
     """Delete (close) a model."""
     return _close_one(as_int(imol, "model number"), "model")
 
 
-@command(r"(?:delete|close|remove) (?:molecule |mol )(?P<imol>\d+)",
-         examples=["delete molecule 2", "close mol 2"],
+@command(template="delete molecule {imol=\\d+}",
+         examples=["delete molecule 2"],
          category=CATEGORY,
+         arg_types={"imol": ArgType.NUMBER},
+         synonyms={"delete": ["close", "remove"], "molecule": ["mol"]},
          notes="Closes the given molecule (map or model) by number.")
 def delete_molecule(imol: str) -> str:
     """Delete (close) a molecule of either kind."""
@@ -90,9 +94,10 @@ def delete_molecule(imol: str) -> str:
 
 
 # Registered before the plain "delete all" so the confirmed form matches first.
-@command(r"(?:delete|close|remove) (?:all|everything) confirm",
+@command(template="delete all confirm",
          examples=["delete all confirm"],
          category=CATEGORY,
+         synonyms={"delete": ["close", "remove"], "all": ["everything"]},
          notes="Confirms and carries out 'delete all', closing every loaded "
                "map and model.")
 def delete_all_confirm(**_: Optional[str]) -> str:
@@ -101,16 +106,15 @@ def delete_all_confirm(**_: Optional[str]) -> str:
     if not molecules:
         return "Nothing to delete"
     if coot is not None:
-        # Close from the highest number down: closing renumbers nothing here,
-        # but iterating a stable snapshot keeps it robust either way.
         for imol in sorted(molecules, reverse=True):
             coot.close_molecule(imol)
     return f"Deleted all {len(molecules)} molecules"
 
 
-@command(r"(?:delete|close|remove) (?:all|everything)",
-         examples=["delete all", "close everything"],
+@command(template="delete all",
+         examples=["delete all"],
          category=CATEGORY,
+         synonyms={"delete": ["close", "remove"], "all": ["everything"]},
          notes="Asks for confirmation before closing every loaded map and "
                "model. Type 'delete all confirm' to go ahead.")
 def delete_all(**_: Optional[str]) -> str:

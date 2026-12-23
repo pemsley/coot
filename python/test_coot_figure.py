@@ -132,7 +132,7 @@ def test_data_uri_round_trips():
 # ---------------------------------------------------------------------------
 
 def test_appearance_commands_registered():
-    names = {c.name for c in all_commands() if c.category == "Appearance"}
+    names = {c.name for c in all_commands() if c.category == "Rendering"}
     for expected in ("set_fancy_lighting", "set_ambient_occlusion",
                      "set_shadow_strength", "set_background", "set_fog",
                      "set_depth_of_field", "set_model_specular"):
@@ -140,7 +140,7 @@ def test_appearance_commands_registered():
 
 
 def test_appearance_examples_all_match():
-    appearance = {c.name for c in all_commands() if c.category == "Appearance"}
+    appearance = {c.name for c in all_commands() if c.category == "Rendering"}
     problems = [(n, e) for (n, e) in unmatched_examples() if n in appearance]
     assert problems == [], problems
 

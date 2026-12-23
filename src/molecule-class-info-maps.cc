@@ -894,6 +894,11 @@ molecule_class_info_t::update_map_triangles(float radius, coot::Cartesian centre
       // 20260124-PE so that we have a GL Context, so that attach_buffers() in setup_glsl_map_rendering()
       //             works
 
+      if (graphics_info_t::glareas.empty()) {
+         map_contours_outdated = true;
+         return;
+      }
+
       gtk_gl_area_make_current(GTK_GL_AREA(graphics_info_t::glareas[0]));
 
       // Check for errors from make_current

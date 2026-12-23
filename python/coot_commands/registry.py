@@ -14,48 +14,39 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
 # Lesser General Public License for more details.
 
-"""Command registry and matching engine for the Coot command interface.
-
-Command modules register handlers with the :func:`command` decorator,
-pairing a regular expression (with named groups for arguments) to a
-function.  :func:`dispatch` normalises the user's text, finds the first
-matching pattern, and calls its handler with the captured groups as
-keyword arguments.
-
-All matching logic (whitespace normalisation, case-insensitivity, and in
-future fuzzy "did you mean" suggestions) lives here, so every command
-benefits without having to think about it.
-"""
+"""Command registry and matching engine for the Coot command interface."""
 
 from __future__ import annotations
 
 import re
-from typing import Callable, Dict, Iterable, Optional
+from typing import Callable, Dict, Iterable, Optional, Union
 
-# A command handler takes keyword arguments (the regex named groups, each a
-# str or None) and returns a message string.
+from coot_commands.template import CompiledTemplates
+from coot_commands.types import CommandError, NoMatch, UnreadSelection
+
 Handler = Callable[..., str]
 
 # Maps a regex named group to the kind of value it accepts.  Used only by the
-# completion engine; the value is typically an ``ArgType`` member (see
-# :mod:`coot_commands.types`) but any object with a ``candidates()`` method, a
-# zero-argument callable, or a plain iterable of strings works too.
+# completion engine.
 ArgTypes = Dict[str, object]
 
 
 class Command:
-    """A single registered command: a pattern, a handler, and metadata.
+    """A single registered command: a pattern, a handler, and metadata."""
 
-    The metadata (``help_text``, ``examples``, ``category``, ``notes`` and
-    the handler docstring) is what both the in-app ``help`` command and the
-    Markdown documentation generator read, so documenting a command is just
-    a matter of filling these in on the decorator.
-    """
-
-    def __init__(self, pattern: str, handler: Handler, help_text: str,
+    def __init__(self, pattern: Optional[str], handler: Handler, help_text: str,
                  examples: Iterable[str], category: str,
                  notes: Optional[str],
-                 arg_types: Optional[ArgTypes] = None) -> None:
+                 arg_types: Optional[ArgTypes] = None,
+                 templates: Optional[Iterable[str]] = None,
+                 synonyms: Optional[Dict[str, Iterable[str]]] = None) -> None:
+        self.arg_types = dict(arg_types) if arg_types else {}
+        self.synonyms = {k: list(v) for k, v in (synonyms or {}).items()}
+        self.templates = CompiledTemplates(list(templates), self.arg_types, self.synonyms) if templates else None
+        if self.templates:
+            pattern = self.templates.pattern
+        if pattern is None:
+            raise ValueError(f"{handler.__name__}: a command needs a pattern or a template")
         self.regex = re.compile(pattern, re.IGNORECASE)
         self.pattern = pattern
         self.handler = handler
@@ -63,7 +54,19 @@ class Command:
         self.examples = tuple(examples)
         self.category = category
         self.notes = notes
-        self.arg_types = dict(arg_types) if arg_types else {}
+
+    def match(self, text: str):
+        """Match *text*; the result has ``groupdict()`` and ``span(name)``."""
+        if self.templates:
+            return self.templates.match(text)
+        return self.regex.match(text)
+
+    def matches(self, text: str) -> list:
+        """Every reading of *text*, best first (see :meth:`CompiledTemplates.matches`)."""
+        if self.templates:
+            return self.templates.matches(text)
+        m = self.regex.match(text)
+        return [m] if m else []
 
     @property
     def name(self) -> str:
@@ -75,46 +78,39 @@ class Command:
         return (self.handler.__doc__ or "").strip()
 
 
-# The ordered list of all registered commands.  The first pattern that
-# matches wins, so more specific patterns should be registered first
-# (within a module, that means declaring them earlier).
+# The first pattern that matches wins, so more specific patterns should be
+# registered first (within a module, that means declaring them earlier).
 _COMMANDS = []
 
 
-def command(pattern: str, help: Optional[str] = None,
+def command(pattern: Optional[str] = None, help: Optional[str] = None,
             examples: Iterable[str] = (), category: str = "General",
             notes: Optional[str] = None,
-            arg_types: Optional[ArgTypes] = None) -> Callable[[Handler], Handler]:
+            arg_types: Optional[ArgTypes] = None,
+            template: Union[str, Iterable[str], None] = None,
+            synonyms: Optional[Dict[str, Iterable[str]]] = None) -> Callable[[Handler], Handler]:
     """Decorator registering *handler* for inputs matching *pattern*.
 
-    *pattern* is a regular expression matched (case-insensitively) against
-    the whitespace-normalised input.  Named groups become keyword
-    arguments passed to the handler, e.g. ``(?P<model>\\S+)`` calls
-    ``handler(model="0")``.  Make an argument optional (e.g. a trailing
-    ``(?: (?P<model>\\S+))?``) and it arrives as ``None`` - the shared
-    resolvers in :mod:`coot_commands.types` then fall back to the active
-    molecule.
-
-    Documentation metadata:
+    Named groups become keyword arguments passed to the handler; an omitted
+    optional group arrives as ``None``.
 
     * *help* - one-line summary (defaults to the handler docstring's first
-      line) shown by the ``help`` command and as the row summary in docs.
+      line).
     * *examples* - example input strings; the first is treated as the
       canonical form. Use British spelling as the primary example.
-    * *category* - groups the command in ``help`` output and the generated
-      Markdown (e.g. "View", "Maps", "Navigation").
-    * *notes* - optional extra prose for the generated docs (caveats,
-      argument details) that would be too long for *help*.
-    * *arg_types* - maps a named group to the kind of value it accepts (an
-      :class:`~coot_commands.types.ArgType`), so tab completion can offer
-      live candidates, e.g. ``arg_types={"model": ArgType.MODEL}``.
+    * *template* - instead of *pattern*, one or more templates (see
+      :mod:`coot_commands.template`); a template matches the whole input.
+    * *synonyms* - other words for a template's words, e.g.
+      ``{"delete": ["close", "remove"]}``; accepted only when
+      :data:`coot_commands.synonyms.USE_SYNONYMS` is on.
     """
+    templates = [template] if isinstance(template, str) else list(template) if template else None
     def decorator(handler: Handler) -> Handler:
         doc_first_line = (handler.__doc__ or "").strip().splitlines()
         default_help = doc_first_line[0] if doc_first_line else ""
         help_text = help if help is not None else default_help
         _COMMANDS.append(Command(pattern, handler, help_text, examples,
-                                 category, notes, arg_types))
+                                 category, notes, arg_types, templates, synonyms))
         return handler
     return decorator
 
@@ -132,16 +128,13 @@ def normalise(text: str) -> str:
 def unmatched_examples() -> list[tuple[str, str]]:
     """Return ``(command_name, example)`` pairs that don't match their command.
 
-    Every example should be dispatchable by its own command - otherwise the
-    phrasing advertised in ``help`` and the reference silently fails, and
-    tab completion (which learns a command's shape by matching examples
-    against the regex) mis-classifies the example's words.  Tests and the
-    docs generator call this to catch such drift at authoring time.
+    Tab completion learns a command's shape by matching examples against the
+    regex, so a non-matching example mis-classifies its words.
     """
     problems = []
     for cmd in _COMMANDS:
         for example in cmd.examples:
-            if not cmd.regex.match(normalise(example)):
+            if not cmd.match(normalise(example)):
                 problems.append((cmd.name, example))
     return problems
 
@@ -149,23 +142,23 @@ def unmatched_examples() -> list[tuple[str, str]]:
 def dispatch(text: str) -> Optional[str]:
     """Find and run the command matching *text*.
 
-    Returns the handler's result string, or ``None`` if nothing matched
-    (the caller decides how to report an unrecognised command).  Handler
-    exceptions propagate to the caller.
-
-    The input is first passed through :func:`coot_commands.speech.from_speech`,
-    which rewrites dictated forms ("model zero" -> "model 0") to canonical
-    text, so spoken commands (e.g. macOS Dictation typed into the Command tab)
-    match the same patterns as typed ones.  It is a no-op on already-canonical
-    input.
+    Returns the handler's result string, or ``None`` if nothing matched.
+    Handler exceptions propagate to the caller.  When only selection
+    commands matched and none could read the selection, the first reason is
+    raised as a :class:`CommandError`.
     """
 
     # 20260720-PE not ready yet
     from coot_commands.speech import from_speech
     norm = normalise(from_speech(text))
+    unread = None
     for cmd in _COMMANDS:
-        match = cmd.regex.match(norm)
-        if match:
-           return cmd.handler(**match.groupdict())
-
+        for match in cmd.matches(norm):
+            try:
+                return cmd.handler(**match.groupdict())
+            except NoMatch as e:
+                if unread is None and isinstance(e, UnreadSelection):
+                    unread = str(e)
+    if unread:
+        raise CommandError(unread)
     return None
