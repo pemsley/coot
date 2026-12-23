@@ -787,7 +787,7 @@ if(HAVE_GEMMI_ACEDRG_INSERT_ROW)
    target_link_libraries(coot-make-acedrg-sqlite PUBLIC cootapi SQLite::SQLite3 gemmi::gemmi_cpp)
 
    # Optional build-time generation of the AceDRG sqlite DB into the user's
-   # XDG cache dir. Configure with -DACEDRG_TABLES_DIR=/path/to/acedrg/tables.
+   # XDG data dir. Configure with -DACEDRG_TABLES_DIR=/path/to/acedrg/tables.
    # The tool exits 0 in --if-missing mode even on failure - "it is OK if
    # this run fails".
    if(ACEDRG_TABLES_DIR)

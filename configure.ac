@@ -585,7 +585,7 @@ else
 fi
 
 dnl AceDRG ASCII tables directory — used at build time to generate the
-dnl acedrg.sqlite database into the user's XDG cache dir (optional).
+dnl acedrg.sqlite database into the user's XDG data dir (optional).
 AC_ARG_WITH([acedrg-tables-dir],
    AS_HELP_STRING([--with-acedrg-tables-dir=DIR location of the AceDRG ASCII tables (used at build time to make the acedrg.sqlite database)]),
    acedrg_tables_dir="$withval", acedrg_tables_dir="")

@@ -16,7 +16,7 @@ namespace coot {
    //! of the AceDRG tables, using gemmi's AcedrgTables as the engine.
    //!
    //! See 2026-08-14-acedrg-sqlite-tables-in-coot-design.md. Usable only
-   //! when the data directory (default: XDG cache dir Coot/acedrg-tables)
+   //! when the data directory (default: XDG data dir Coot/acedrg-tables)
    //! holds the cheap ASCII tables and acedrg.sqlite, as produced by
    //! build() / the coot-make-acedrg-sqlite tool.
    class acedrg_sqlite_tables {
@@ -26,7 +26,7 @@ namespace coot {
       acedrg_sqlite_tables(const acedrg_sqlite_tables &) = delete;
       acedrg_sqlite_tables& operator=(const acedrg_sqlite_tables &) = delete;
 
-      //! xdg_t::get_cache_home()/acedrg-tables
+      //! xdg_t::get_data_home()/acedrg-tables
       static std::string default_data_dir();
 
       //! @return false if this build has only the stubs (no SQLite3, or

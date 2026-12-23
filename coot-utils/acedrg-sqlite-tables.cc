@@ -108,7 +108,7 @@ std::string
 coot::acedrg_sqlite_tables::default_data_dir() {
 
    xdg_t xdg;
-   std::filesystem::path p = xdg.get_cache_home();
+   std::filesystem::path p = xdg.get_data_home();
    p /= "acedrg-tables";
    return p.string();
 }

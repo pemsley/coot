@@ -124,7 +124,7 @@ namespace coot {
 				  const energy_lib_t &energy_lib);
 
    // acedrg-first, energy-lib fallback: overlay AceDRG COD-table bond and
-   // angle values (from the SQLite tables in the XDG cache dir) onto
+   // angle values (from the SQLite tables in the XDG data dir) onto
    // already-filled restraints. No database installed -> no-op.
    void overlay_acedrg_table_restraints(dictionary_residue_restraints_t *restraints);
 

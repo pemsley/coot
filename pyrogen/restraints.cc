@@ -526,7 +526,7 @@ coot::overlay_acedrg_table_restraints(dictionary_residue_restraints_t *restraint
    std::lock_guard<std::mutex> lock(m);
 
    static acedrg_sqlite_tables acedrg_tables;
-   static bool have_tables = acedrg_tables.init(); // XDG cache dir; false if no DB
+   static bool have_tables = acedrg_tables.init(); // XDG data dir; false if no DB
    if (have_tables) {
       std::pair<bool, dictionary_residue_restraints_t> p =
          acedrg_tables.make_bond_and_angle_restraints(*restraints);

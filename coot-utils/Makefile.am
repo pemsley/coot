@@ -518,7 +518,7 @@ dictionary_atom_types_LDADD = \
 	$(RDKIT_LIBS)
 
 # Build-time generation of the AceDRG sqlite database into the user's XDG
-# cache dir (design doc 2026-08-14-acedrg-sqlite-tables-in-coot-design.md).
+# data dir (design doc 2026-08-14-acedrg-sqlite-tables-in-coot-design.md).
 # --if-missing: skips if the DB already exists and exits 0 on failure -
 # "it is OK if this run fails".
 if MAKE_ACEDRG_SQLITE
