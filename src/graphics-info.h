@@ -684,6 +684,14 @@ public:
 
    static bool is_valid_model_molecule(int imol);
    static bool is_valid_map_molecule(int imol);
+   //! \brief the number of map molecules, not counting the molecule excluding_this_map_index
+   //!
+   //! This is for use when a map is being set up (when its own map may or may not have
+   //! been filled already): the first map has 0 previous maps, whatever its molecule number.
+   //! Closed molecules are not counted.
+   //! @param excluding_this_map_index the molecule number of the map to leave out of the count
+   //! @return the number of other map molecules
+   static unsigned int n_previous_maps(int excluding_this_map_index);
    static bool is_difference_map(int imol);
    static bool display_mode_use_secondary_p();
 

@@ -2073,10 +2073,12 @@ molecule_class_info_t::initialize_map_things_on_read_molecule(std::string molecu
       }
    } else {
       std::vector<float> orig_colours(3); // convert this to using GdkRGBA
-      orig_colours[0] =  0.3;
-      orig_colours[1] =  0.62;
-      orig_colours[2] =  0.8;
-      float rotation_size = float(imol_no) * graphics_info_t::rotate_colour_map_for_map/360.0;
+      // 20261223-PE brighten the default map, since there have been several complaints.
+      orig_colours[0] =  0.35;
+      orig_colours[1] =  0.65;
+      orig_colours[2] =  0.9;
+      unsigned int n_previous_maps = graphics_info_t::n_previous_maps(imol_no);
+      float rotation_size = float(n_previous_maps) * graphics_info_t::rotate_colour_map_for_map/360.0;
       // std::cout << "rotating map colour by " << rotation_size * 360.0 << std::endl;
       std::vector<float> rgb_new = rotate_rgb(orig_colours, rotation_size);
       map_colour.red   = rgb_new[0];

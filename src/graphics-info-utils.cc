@@ -21,6 +21,19 @@ graphics_info_t::is_valid_model_molecule(int imol) {
 }
 
 // static
+unsigned int
+graphics_info_t::n_previous_maps(int excluding_this_map_index) {
+
+   unsigned int n = 0;
+   for (int imol=0; imol<n_molecules(); imol++) {
+      if (imol == excluding_this_map_index) continue;
+      if (molecules[imol].has_xmap() || molecules[imol].has_nxmap())
+         n++;
+   }
+   return n;
+}
+
+// static
 bool
 graphics_info_t::is_valid_map_molecule(int imol) {
 
