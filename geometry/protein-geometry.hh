@@ -392,7 +392,10 @@ namespace coot {
       }
       void set_atom_1_atom_id(const std::string &id) { set_atom_id_1(id); }
       void set_atom_2_atom_id(const std::string &id) { set_atom_id_2(id); }
-      void set_atom_3_atom_id(const std::string &id) { atom_id_3_ = id; }
+      void set_atom_3_atom_id(const std::string &id) {
+         atom_id_3_ = id;
+         atom_id_3_4c_ = atom_id_mmdb_expand(id); // keep the cached 4-char name in step
+      }
 
       friend std::ostream& operator<<(std::ostream &s, const dict_angle_restraint_t &rest);
    };
@@ -446,8 +449,14 @@ namespace coot {
       std::string format() const;
       void set_atom_1_atom_id(const std::string &id) { set_atom_id_1(id); }
       void set_atom_2_atom_id(const std::string &id) { set_atom_id_2(id); }
-      void set_atom_3_atom_id(const std::string &id) { atom_id_3_ = id; }
-      void set_atom_4_atom_id(const std::string &id) { atom_id_4_ = id; }
+      void set_atom_3_atom_id(const std::string &id) {
+         atom_id_3_ = id;
+         atom_id_3_4c_ = atom_id_mmdb_expand(id); // keep the cached 4-char name in step
+      }
+      void set_atom_4_atom_id(const std::string &id) {
+         atom_id_4_ = id;
+         atom_id_4_4c_ = atom_id_mmdb_expand(id);
+      }
    };
    std::ostream& operator<<(std::ostream &s, const dict_torsion_restraint_t &rest);
 

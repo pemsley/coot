@@ -315,7 +315,7 @@ def make_restraints_for_bond_orders(mol):
         at_2 = bond.GetEndAtom()
         name_1 = at_1.GetProp('name')
         name_2 = at_2.GetProp('name')
-        item = [name_1, name_2, coot_bond_type, 1.0, 1.0]
+        item = [name_1, name_2, coot_bond_type, 1.0, 1.0, bond.GetIsAromatic()]
         bond_list.append(item)
     restraints['_chem_comp_bond'] = bond_list
     restraints['_chem_comp'] = [mol.GetProp('comp_id'),

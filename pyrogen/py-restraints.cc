@@ -163,12 +163,22 @@ monomer_restraints_from_python(PyObject *restraints) {
 	    int n_bonds = PyObject_Length(bond_restraint_list);
 	    for (int i_bond=0; i_bond<n_bonds; i_bond++) {
 	       PyObject *bond_restraint = PyList_GetItem(bond_restraint_list, i_bond);
-	       if (PyObject_Length(bond_restraint) == 5) {
+	       // A bond restraint is [atom-1, atom-2, type, dist, esd] with an optional
+	       // 6th item for the aromaticity: True, False, or None for unassigned.
+	       // (5-item lists are still accepted - their aromaticity is unassigned.)
+	       Py_ssize_t n_bond_items = PyObject_Length(bond_restraint);
+	       if (n_bond_items == 5 || n_bond_items == 6) {
 		  PyObject *atom_1_py = PyList_GetItem(bond_restraint, 0);
 		  PyObject *atom_2_py = PyList_GetItem(bond_restraint, 1);
 		  PyObject *type_py   = PyList_GetItem(bond_restraint, 2);
 		  PyObject *dist_py   = PyList_GetItem(bond_restraint, 3);
 		  PyObject *esd_py    = PyList_GetItem(bond_restraint, 4);
+		  coot::dict_bond_restraint_t::aromaticity_t arom = coot::dict_bond_restraint_t::UNASSIGNED;
+		  if (n_bond_items == 6) {
+		     PyObject *arom_py = PyList_GetItem(bond_restraint, 5);
+		     if (arom_py == Py_True)  arom = coot::dict_bond_restraint_t::AROMATIC;
+		     if (arom_py == Py_False) arom = coot::dict_bond_restraint_t::NON_AROMATIC;
+		  }
 
 		  if (PyUnicode_Check(atom_1_py) &&
 		      PyUnicode_Check(atom_2_py) &&
@@ -180,7 +190,7 @@ monomer_restraints_from_python(PyObject *restraints) {
 		     std::string type   = PyBytes_AS_STRING(PyUnicode_AsUTF8String(type_py));
 		     float  dist = PyFloat_AsDouble(dist_py);
 		     float  esd  = PyFloat_AsDouble(esd_py);
-		     coot::dict_bond_restraint_t rest(atom_1, atom_2, type, dist, esd, 0.0, 0.0, false);
+		     coot::dict_bond_restraint_t rest(atom_1, atom_2, type, dist, esd, 0.0, 0.0, false, arom);
 		     bond_restraints.push_back(rest);
 		  } else {
                      // ERROR?
@@ -498,12 +508,21 @@ PyObject *coot::monomer_restraints_to_python(const dictionary_residue_restraints
 	       Py_INCREF(py_value_esd);
 	 }
 	 
-	 PyObject *bond_restraint = PyList_New(5);
+	 // aromaticity: True, False, or None for unassigned
+	 PyObject *py_aromaticity = Py_None;
+	 if (restraints.bond_restraint[ibond].aromaticity == coot::dict_bond_restraint_t::AROMATIC)
+	    py_aromaticity = Py_True;
+	 if (restraints.bond_restraint[ibond].aromaticity == coot::dict_bond_restraint_t::NON_AROMATIC)
+	    py_aromaticity = Py_False;
+	 Py_INCREF(py_aromaticity); // PyList_SetItem() steals a reference
+
+	 PyObject *bond_restraint = PyList_New(6);
 	 PyList_SetItem(bond_restraint, 0, PyUnicode_FromString(a1.c_str()));
 	 PyList_SetItem(bond_restraint, 1, PyUnicode_FromString(a2.c_str()));
 	 PyList_SetItem(bond_restraint, 2, PyUnicode_FromString(type.c_str()));
 	 PyList_SetItem(bond_restraint, 3, py_value_dist);
 	 PyList_SetItem(bond_restraint, 4, py_value_esd);
+	 PyList_SetItem(bond_restraint, 5, py_aromaticity);
 	 PyList_SetItem(bond_restraint_list, ibond, bond_restraint);
       }
 

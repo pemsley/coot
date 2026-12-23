@@ -56,17 +56,25 @@
 
 // for mmdb::math::Graph mmdb::math::Edge usage
 //
-// if the bond type is "deloc" then return a single bond.  This
-// doesn't matter (at the moment) because the code using this doesn't
-// care about the bond order, it only cares about connectivity (or so
-// I think).
-// 
+// if the bond type is "deloc" then return a single bond.
+//
+// The graph matcher only pairs bonds that have the same edge type, so
+// aromatic bonds get an edge type of their own (4) whatever their
+// Kekule order (which bonds of an aromatic ring are written as double is
+// arbitrary). Then an aromatic bond can match only an aromatic bond.
+//
+// The type string is compared case-insensitively: dictionaries read from
+// mmCIF have "double", those made by pyrogen have "DOUBLE".
+//
 int
 coot::dict_bond_restraint_t::mmdb_bond_type() const {
+   std::string t = util::downcase(type_);
+   if (aromaticity == AROMATIC || t == "aromatic")
+      return 4;
    int bt = 1;
-   if (type_ == "double")
+   if (t == "double")
       bt = 2;
-   if (type_ == "triple")
+   if (t == "triple")
       bt = 3;
    return bt;
 }
