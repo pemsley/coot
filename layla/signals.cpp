@@ -34,6 +34,80 @@ using Structure = coot::ligand_editor_canvas::StructureInsertion::Structure;
 using TransformMode = coot::ligand_editor_canvas::TransformManager::Mode;
 
 
+namespace {
+
+   // The cursor for the Delete tool: a pick crosshair with a red cross
+   // badge at the lower right. The hotspot is the centre of the crosshair.
+   // The cursor is made once and kept for the lifetime of the program.
+   GdkCursor *get_delete_pick_cursor() {
+
+      static GdkCursor *cursor = nullptr;
+      if (cursor) return cursor;
+
+      const int size = 32;
+      const double cx = 11.5; // crosshair centre (and hotspot)
+      const double cy = 11.5;
+      const double arm_inner = 3.0;
+      const double arm_outer = 10.0;
+      const double bx = 23.0; // badge centre
+      const double by = 23.0;
+      const double b  = 5.0;  // badge half-size
+
+      cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, size, size);
+      cairo_t *cr = cairo_create(surface);
+
+      auto crosshair_path = [&] () {
+         cairo_move_to(cr, cx - arm_outer, cy); cairo_line_to(cr, cx - arm_inner, cy);
+         cairo_move_to(cr, cx + arm_inner, cy); cairo_line_to(cr, cx + arm_outer, cy);
+         cairo_move_to(cr, cx, cy - arm_outer); cairo_line_to(cr, cx, cy - arm_inner);
+         cairo_move_to(cr, cx, cy + arm_inner); cairo_line_to(cr, cx, cy + arm_outer);
+      };
+      auto badge_path = [&] () {
+         cairo_move_to(cr, bx - b, by - b); cairo_line_to(cr, bx + b, by + b);
+         cairo_move_to(cr, bx - b, by + b); cairo_line_to(cr, bx + b, by - b);
+      };
+
+      // a white outline under each stroke so that the cursor can be seen
+      // on dark and on light backgrounds
+      cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+      crosshair_path();
+      cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, 1.0);
+      cairo_set_line_width(cr, 3.0);
+      cairo_stroke(cr);
+      crosshair_path();
+      cairo_set_source_rgba(cr, 0.0, 0.0, 0.0, 1.0);
+      cairo_set_line_width(cr, 1.0);
+      cairo_stroke(cr);
+
+      badge_path();
+      cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, 1.0);
+      cairo_set_line_width(cr, 5.0);
+      cairo_stroke(cr);
+      badge_path();
+      cairo_set_source_rgba(cr, 0.85, 0.1, 0.1, 1.0);
+      cairo_set_line_width(cr, 2.6);
+      cairo_stroke(cr);
+
+      cairo_destroy(cr);
+      cairo_surface_flush(surface);
+
+      // GDK_MEMORY_DEFAULT is the pixel format of CAIRO_FORMAT_ARGB32
+      const int stride = cairo_image_surface_get_stride(surface);
+      GBytes *bytes = g_bytes_new(cairo_image_surface_get_data(surface), static_cast<gsize>(stride) * size);
+      GdkTexture *texture = gdk_memory_texture_new(size, size, GDK_MEMORY_DEFAULT, bytes, stride);
+      g_bytes_unref(bytes);
+      cairo_surface_destroy(surface);
+
+      // used if the display cannot show a texture cursor
+      GdkCursor *fallback = gdk_cursor_new_from_name("crosshair", nullptr);
+      cursor = gdk_cursor_new_from_texture(texture, 11, 11, fallback);
+      g_object_unref(texture);
+      if (fallback) g_object_unref(fallback);
+      return cursor;
+   }
+}
+
+
 #if 0
 // This depends on `layla_window` being passed in XML as the signal's 'object'
 // and on the relevant g_object_set_data call in LaylaState constructor.
@@ -515,6 +589,8 @@ void
 layla_on_delete_button_clicked(GtkButton* _btn, gpointer user_data){
     CootLigandEditorCanvas* canvas = GET_CANVAS();
     coot_ligand_editor_canvas_set_active_tool(canvas, std::make_unique<ActiveTool>(DeleteTool()));
+    // set_active_tool() resets the cursor, so this has to come after it
+    gtk_widget_set_cursor(GTK_WIDGET(canvas), get_delete_pick_cursor());
 }
 
 extern "C" G_MODULE_EXPORT

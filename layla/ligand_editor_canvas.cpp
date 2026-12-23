@@ -560,6 +560,11 @@ void coot_ligand_editor_canvas_set_active_tool(CootLigandEditorCanvas* self, std
     self->active_tool = std::move(active_tool);
     self->active_tool->set_core_widget_data(static_cast<impl::CootLigandEditorCanvasPriv*>(self));
     self->active_tool->on_load();
+    #ifndef __EMSCRIPTEN__
+    // Back to the default cursor. A caller that wants a tool-specific
+    // cursor (e.g. Layla's Delete) sets it after this call.
+    gtk_widget_set_cursor(GTK_WIDGET(self), nullptr);
+    #endif
 }
 
 int coot_ligand_editor_canvas_append_molecule(CootLigandEditorCanvas* self, std::shared_ptr<RDKit::RWMol> rdkit_mol) noexcept {
