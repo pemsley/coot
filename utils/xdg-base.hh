@@ -103,6 +103,11 @@ public:
          d.append("share");
          d.append(package_name);
          data_home = d;
+      } else {
+         // XDG_DATA_HOME is the base directory shared by all applications,
+         // so our files go in the package directory beneath it - the same
+         // place as when XDG_DATA_HOME is not set.
+         data_home.append(package_name);
       }
       if (config_home.empty()) {
          std::filesystem::path d = get_home_dir();
