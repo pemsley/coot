@@ -642,7 +642,7 @@ def test_interface_protocol_string():
     # First line is the replacement; a second line lists ambiguous options.
     assert cli.complete_command("sh") == "show "
     assert cli.complete_command("show ") == \
-        "show \nenvironment  map  maps  model  models  only  ribbons  " \
+        "show \ncontact  environment  map  maps  model  models  only  ribbons  " \
         "surface  symmetry  unit"
 
 
