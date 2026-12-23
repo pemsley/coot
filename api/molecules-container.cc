@@ -31,6 +31,7 @@
 #include <sys/stat.h>
 
 #include "molecules-container.hh"
+#include "coot-utils/reduce.hh"
 #include "geometry/protein-geometry.hh"
 #include "geometry/residue-and-atom-specs.hh"
 #include "ideal/pepflip.hh"
@@ -3444,13 +3445,21 @@ molecules_container_t::M2T_updateIntParameter(int imol, const std::string &param
 //! @return 1 on a successful move, 0 on failure.
 int
 molecules_container_t::add_hydrogen_atoms(int imol_model) {
-   int status = 0;
+
+   coot::reduce::add_hydrogen_atoms_result_t status = coot::reduce::FAIL;
    if (is_valid_model_molecule(imol_model)) {
       status = molecules[imol_model].add_hydrogen_atoms(&geom);
    } else {
       std::cout << "WARNING:: " << __FUNCTION__ << "(): not a valid model molecule " << imol_model << std::endl;
    }
-   return status;
+   // SUCCESS has to stay 1, as it has been since this function was written -
+   // the enumerators convert to 0, 1, 2, which would make SOME_ATOMS_MISSING
+   // the value that callers test for success.  SOME_ATOMS_MISSING is not a
+   // failure: the model was changed, just not everywhere that it should have
+   // been, so it is not 0 either.
+   if (status == coot::reduce::SUCCESS)            return 1;
+   if (status == coot::reduce::SOME_ATOMS_MISSING) return 2;
+   return 0;
 }
 
 

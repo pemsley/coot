@@ -676,6 +676,21 @@ the tautomers should be images and RDKit pickles - or possibly minimal cifs.
 Minimal cifs can be made from RDKit molecules, as was done for the recent
 update for Lidia (the from-scratch CCD-style writer).
 
+## Review the pyrogen tautomer tests (`pyrogen/tautomer.py`)
+
+The module's own `__main__` suite does not pass: 12 of the 64 entries in
+`tautomer_enumeration_tests` fail with RDKit 2026.03, so a run aborts on an
+AssertionError long before it reaches the end of the list. The failures look
+like canonical-SMILES drift rather than tautomer bugs - case 38 expects
+`CN=c1cc[nH]c2ncnn21` and gets `CN=c1cc[nH]c2ncnn12`, the same molecule with
+different ring-closure numbering, and cases 42, 44, 45 and 46 differ only in
+which of two equivalent aromatic forms is canonical. The rest are cases 6, 27,
+29, 30, 36 and 37, and 39.
+
+Until the expectations are regenerated against a current RDKit the file cannot
+be used as a pass/fail gate. The work is deciding, case by case, which expected
+set is merely stale and which is a real change in the enumeration.
+
 ## pyrogen amide torsion: esd and period (small)
 
 For the torsion about an amide C-N bond pyrogen writes esd 20, period 2;
@@ -686,3 +701,24 @@ AceDRG writes esd 5, period 1. E.g. for 468 (lactam):
 
 Period 1 says that cis and trans are not equivalent. A small issue - it will
 make very little difference to a refinement.
+
+## References into `molecules` held across `molecules.push_back()`
+
+Any reference or pointer into `molecules[...]` held across a
+`molecules.push_back()` is a crash waiting for the right vector size: the
+push_back reallocates, every `coot::molecule_t` moves, and the reference is
+left pointing at freed memory. It fires only when the vector happens to be
+full, so it presents as an intermittent crash.
+
+PR #438 fixed the one live instance, in `fit_ligand_right_here()`, where an
+`xmap` reference bound before the push_back was passed to the jiggle-fit
+afterwards - a segfault on the second fit in a row (the ligand is molecule 4,
+capacity 4 -> 8). A scan of the `api/` methods that bind a reference into
+`molecules[...]` and later call `push_back()` turned up twelve candidates and
+no other that uses the reference after the push_back, so nothing else is
+broken today.
+
+What would make it structurally impossible: hold indices rather than
+references across a push_back, or make `molecules` a `std::deque`, whose
+references stay valid across push_back. The deque change needs a check that
+nothing relies on the storage being contiguous.

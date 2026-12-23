@@ -1252,9 +1252,17 @@ graphics_info_t::setRotationCentre(coot::Cartesian new_centre, bool force_jump) 
       needs_centre_jump = false;
    }
 
+   // A smooth scroll updates the environment distances when its animation finishes (in
+   // smooth_sinusoidal_scroll_animation_func()).  A jump has no animation to finish, so it
+   // has to do it here - otherwise the environment distances are left around the atom we
+   // came from.  smooth_scroll_maybe() jumps when the move is longer than
+   // smooth_scroll_limit, which is how pressing space to go from one water to the next
+   // loses them.
+   //
    if (!already_here) {
       if (force_jump) {
          setRotationCentreSimple(new_centre);
+         update_environment_distances_by_rotation_centre_maybe(go_to_atom_molecule());
          do_post_set_rotation_centre();
          run_post_set_rotation_centre_hook();
       } else {
@@ -1266,6 +1274,7 @@ graphics_info_t::setRotationCentre(coot::Cartesian new_centre, bool force_jump) 
 
          if (needs_centre_jump)  {
             setRotationCentreSimple(new_centre);
+            update_environment_distances_by_rotation_centre_maybe(go_to_atom_molecule());
             do_post_set_rotation_centre();
             run_post_set_rotation_centre_hook();
          }

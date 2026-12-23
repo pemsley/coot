@@ -126,7 +126,7 @@ go_to_ligand_inner() {
 	    // g.setRotationCentre(new_centre.position); // the target position is (should be) reached by the tick animation
                                                          // in coot::view_info_t::interpolate()
 	    g.perpendicular_ligand_view(imol, new_centre.residue_spec);
-            std::cout << "::::::::::::::::::::::::::: go_to_ligand_inner() C " << std::endl;
+            // std::cout << "::::::::::::::::::::::::::: go_to_ligand_inner() C " << std::endl;
             std::string name = g.molecules[imol].get_residue_name(new_centre.residue_spec);
 
             // 20220303-PE  No, we are still at the starting point when we get here.

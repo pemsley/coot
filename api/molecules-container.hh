@@ -2606,7 +2606,9 @@ public:
    //!
    //! @param imol_model is the model molecule index
    //!
-   //! @return 1 on success, 0 on failure.
+   //! @return 1 on success, 2 if hydrogens were added but at least one residue
+   //! was left without them - typically a ligand for which there was no
+   //! dictionary - and 0 on failure.
    int add_hydrogen_atoms(int imol_model);
 
    //! Delete hydrogen atoms
@@ -2815,6 +2817,47 @@ public:
    //!
    //! @return the new molecule number (or -1 on no atoms selected)
    int copy_fragment_using_cid(int imol, const std::string &multi_cid);
+
+   //! Interpolate linearly between two conformations of a molecule
+   //!
+   //! Atoms are put in correspondence by chain, residue number and atom name, so the two
+   //! molecules must hold the same sequence with the same numbering. Only corresponded
+   //! atoms appear in the output.
+   //!
+   //! The frames are a path, not an ensemble: the intermediates are constructions and no
+   //! statistical weight attaches to any of them.
+   //!
+   //! @param imol_1 the molecule index of the first conformation
+   //! @param imol_2 the molecule index of the second conformation
+   //! @param n_frames the number of models to make, counting both endpoints (2 or more)
+   //! @param superpose_flag least-squares fit imol_2 onto imol_1 before interpolating.
+   //!        Note that this is a global fit - superposing on a rigid core is a job for
+   //!        the domain analysis.
+   //!
+   //! @return the molecule index of the new multi-model molecule (or -1 on failure)
+   int interpolate_conformations(int imol_1, int imol_2, unsigned int n_frames, bool superpose_flag);
+
+   //! Interpolate between two conformations, fitted on one rigid domain
+   //!
+   //! As `interpolate_conformations`, but the second conformation is fitted onto a single
+   //! rigid domain of the first rather than onto all of it. A global fit on a molecule with
+   //! more than one rigid domain seats each domain halfway and credits them all with a share
+   //! of a motion that only some of them make; fitting on one domain holds that domain still
+   //! and lets the others move.
+   //!
+   //! The domains are found by adaptive selection and come back largest first.
+   //!
+   //! @param imol_1 the molecule index of the first conformation
+   //! @param imol_2 the molecule index of the second conformation
+   //! @param n_frames the number of models to make, counting both endpoints (2 or more)
+   //! @param tolerance the CA deviation (Angstroms) within which an atom conforms to a
+   //!        domain - set it above the coordinate error of the two models, 1.5 is a
+   //!        reasonable start
+   //! @param domain_index which domain to hold still, 0 being the largest
+   //!
+   //! @return the molecule index of the new multi-model molecule (or -1 on failure)
+   int interpolate_conformations_on_domain(int imol_1, int imol_2, unsigned int n_frames,
+                                           double tolerance, unsigned int domain_index);
 
    //! Copy a fragment given the multi_cid selection string for refinement
    //!
@@ -4445,6 +4488,12 @@ public:
    //! Write a minimal CCD-style mmCIF from an RDKit molecule pickle (base64) -
    //! the input format for external dictionary generators (acedrg -c,
    //! pyrogen --mmcif). Atom names carried on the molecule are preserved.
+   //!
+   //! The pickle must be made with atom properties included
+   //! (RDKit::PicklerOps::AtomProps, i.e. mol.ToBinary(Chem.PropertyPickleOptions.AtomProps)
+   //! in python) - RDKit's default pickle options drop the atom "name"
+   //! properties, and then the atom names in the written file are generated
+   //! element+counter names in atom-index order, not the molecule's own.
    //!
    //! @param rdkit_mol_pickled_string base64-encoded RDKit binary pickle
    //! @param compound_id the _chem_comp.id for the written file

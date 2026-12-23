@@ -50,7 +50,7 @@ pkginclude_HEADERS = peak-search.hh coot-trim.hh \
         dirichlet-process.hh cfc.hh cremer-pople.hh born.hh inchikey-store.hh cylinder-utils.hh gmm.hh nef-utils.hh ptm-database.hh \
 	read-amber-trajectory.hh rebox-map.hh coot-coord-utils-gemmi.hh map-cap.hh edcalc.hh crowther.hh patterson.hh surface-on-torus.hh \
 	pdbqt.hh pdbqt-charges.hh acedrg-sqlite-tables.hh acedrg-input-mmcif.hh servalcat-refine-progress.hh \
-	selection-language.hh
+	selection-language.hh conformation-interpolation.hh domain-motion.hh
 
 
 pkgincludedir = $(includedir)/coot/coot-utils
@@ -96,7 +96,7 @@ libcoot_coord_utils_la_SOURCES = coot-coord-utils.cc coot-coord-utils-mmdb-free.
 	gl-matrix.cc gl-matrix-eigensystem.cc coot-align.cc grid-balls.cc dict-link-info.cc \
 	cremer-pople.cc inchikey-store.cc cylinder-utils.cc nef-utils.cc gaussian-atom-map-for-mask.cc \
 	read-amber-trajectory.cc surface-on-torus.cc pdbqt.cc pdbqt-charges.cc acedrg-sqlite-tables.cc acedrg-input-mmcif.cc \
-	servalcat-refine-progress.cc selection-language.cc
+	servalcat-refine-progress.cc selection-language.cc conformation-interpolation.cc domain-motion.cc
 
 #    $(top_builddir)/mini-mol/libcoot-mini-mol.la
 #    $(top_builddir)/utils/libcoot-utils.la
@@ -194,7 +194,7 @@ check_PROGRAMS = test-h-bonds testshelxreader test-hole test-elastic \
 		 test-dirichlet-process test-born test-gmm test-nef-utils test-zernike \
 		 test-zernike-params test-zernike-nxmap test-zernike-search \
 		 test-coord-utils test-coord-utils-gemmi test-servalcat-refine-progress test-fsc \
-		 test-selection-language
+		 test-selection-language test-domain-motion
 if MAKE_ACEDRG_SQLITE
 check_PROGRAMS += test-acedrg-sqlite-tables
 endif
@@ -272,6 +272,10 @@ test_pae_LDADD = \
 
 test_servalcat_refine_progress_SOURCES = test-servalcat-refine-progress.cc
 test_servalcat_refine_progress_LDADD = \
+	./libcoot-coord-utils.la
+
+test_domain_motion_SOURCES = test-domain-motion.cc
+test_domain_motion_LDADD = \
 	./libcoot-coord-utils.la
 
 test_born_SOURCES = test-born.cc

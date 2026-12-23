@@ -1936,7 +1936,7 @@ coot::protein_geometry::atom_is_metal(mmdb::Atom *atom) const {
    // PDBv3 FIXME
 
    bool status = false;
-   std::string atom_name(atom->GetAtomName());
+   std::string atom_name(atom->element);
    if (atom_name == "NA" || atom_name == "CA" || atom_name == "LI") {
       return true;
    } else {
@@ -1946,7 +1946,7 @@ coot::protein_geometry::atom_is_metal(mmdb::Atom *atom) const {
 	 if (atom_name == "SR" || atom_name == "CS" || atom_name == "BA") {
 	    return true;
 	 } else {
-	    if (atom_name == "SC" || atom_name == "TI" || atom_name == "V" || atom_name == "CR") {
+	    if (atom_name == "SC" || atom_name == "TI" || atom_name == " V" || atom_name == "CR") {
 	       return true;
 	    } else {
 	       if (atom_name == "MN" || atom_name == "FE" || atom_name == "CO" || atom_name == "NI") {
