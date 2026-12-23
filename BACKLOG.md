@@ -702,6 +702,39 @@ AceDRG writes esd 5, period 1. E.g. for 468 (lactam):
 Period 1 says that cis and trans are not equivalent. A small issue - it will
 make very little difference to a refinement.
 
+## pyrogen minimises the ligand twice
+
+pyrogen runs the same minimisation twice, from the same starting coordinates.
+The first is in `mmcif_dict_from_mol()` (`pyrogen/restraints.cc`), which
+minimises a copy of the RDKit molecule and stores the result as the coordinates
+in the dictionary. The second is `regularize_and_write_pdb()`, called from
+`pyrogen/pyrogen.py`, which starts again from the unminimised `sane_H_mol` and
+writes the PDB file. For paracetamol both report "Minimum found at iteration
+number 1166 at -27.838582".
+
+One of the two should go. How is not decided: the PDB could be written from
+the coordinates already in the restraints, or the first round could update
+`sane_H_mol`. Note that without `-a` the atoms are renamed to those of the
+matched reference dictionary between the two rounds, so the second round is
+then working with different atom names.
+
+## XDG config, state and cache directories: package name not appended
+
+`xdg_t` (`utils/xdg-base.hh`) makes each base directory in two ways. When the
+environment variable is not set it constructs the default and appends the
+package name (`~/.config/Coot`, say). When the variable is set it uses the
+value as it is, with no `Coot` beneath it. So the same files are put in
+different places depending on the user's environment.
+
+This was fixed for `XDG_DATA_HOME` (December 2026), where it stopped pyrogen
+finding the AceDRG tables. `XDG_CONFIG_HOME`, `XDG_STATE_HOME` and
+`XDG_CACHE_HOME` still behave the old way.
+
+They were left because the fix moves preferences, state scripts and history
+for anyone who has those variables set, so it needs a decision on migration:
+look in the old place too, or move the files. First list what
+`get_config_home()`, `get_state_home()` and `get_cache_home()` are used for.
+
 ## References into `molecules` held across `molecules.push_back()`
 
 Any reference or pointer into `molecules[...]` held across a

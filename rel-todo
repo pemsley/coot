@@ -15,31 +15,34 @@ o Ribbons + Ligands
 o add a molecule chooser for importing a cif dictionary
 
 o pull in commits from Bernhard.
+* Done.
 
 o investigate
    // save_info.new_modification("add-hydrogen-atoms");
    in coot-molecule.cc
 
-o add_riding_hydrogens() does the function actuall do that?
+o add_riding_hydrogens() does the function actually do that?
 
-o fsc with masking.
+o fsc with masking. Provide a mask for the FSC.
+* Done.
 
 o bring loc-res into Chapi
 
 o when acedrg is not in path, click on "Acedrg via CCD" menu item.
   Fix the user experience.
+* Done.
 
 o ligand in 4gqr
 
 o import AcedrgOut.cif for LUC and try to load it in Layla
-
-o provide a mask for the fsc
+* Done.
 
 o difference map for cryo-EM
 
 o hold ctrl for multi distance between atoms
+* Done.
 
-o review of status of links/stuct-con using mmdb and gemmi.
+o review of status of links/struct-conn using mmdb and gemmi.
 
 o look at the Kevin Jude bug
 
