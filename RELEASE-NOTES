@@ -1,4 +1,218 @@
 
+  Release Notes for 1.3.6
+
+ o FEATURE: "Tube (curved helices)" representation: as "Tube
+            (helices)", but each helix rod follows the helix axis,
+            so curved helices are drawn as curved rods
+
+ o FEATURE: coot-locres: a new program to make a local resolution
+            map from cryo-EM half-maps. In Coot, use
+            load_local_resolution_library() and
+            local_resolution_map()
+
+ o FEATURE: mask_map_by_map(): mask a map by another map
+
+ o FEATURE: The Display Manager has a refinement map indicator for
+            each map: click it to set (or unset) the refinement map
+
+ o FEATURE: An "Assistant" tab (alpha) in the terminal panel: a
+            (possibly local) model agent that drives Coot
+            [Jordan Dialpuri]
+
+ o FEATURE: Command terminal: more commands, including "make a
+            smoother copy of map" [Jordan Dialpuri]
+
+ o FEATURE: Plain-English atom selections for the Command terminal
+            and the Assistant, e.g. "refine Ramachandran outliers in
+            chain A" or "select residues near the ligand". The
+            residue commands take a selection (the default is the
+            active residue) and selections can be named. See "help
+            selections" and doc/selections.md [Jordan Dialpuri]
+
+ o FEATURE: Distances: hold Ctrl when picking the second atom to
+            carry on measuring distances
+
+ o FEATURE: The dictionary cif file chooser has a "Dictionary is
+            for" molecule chooser
+
+ o FEATURE: An indicator in the main window shows that the JSON-RPC
+            port is listening
+
+ o FEATURE: Layla: the "Delete" tool has its own cursor
+
+ o FEATURE: The Print key opens the screenshot dialog
+
+ o FEATURE: The "." and "," keys step through the rotamers
+
+ o FEATURE: Validation graphs: the title stays in view and has the
+            model number
+
+ o FEATURE: Drag and drop now accepts gzipped coordinates files
+            (e.g. .pdb.gz) [Bernhard Lohkamp]
+
+ o FEATURE: Cmd-C copies from the terminal on macOS
+
+ o FEATURE: Chapi additions:
+            get_ligand_validation_vs_environment(),
+            mask_map_by_map(), get_map_data_range() and
+            get_make_backups(). replace_residue() now works for
+            carbohydrates [Jordan Dialpuri] and returns a status
+
+ o FEATURE: Chapi: fourier_shell_correlation_masked(): the FSC of
+            two half-maps inside a mask, corrected for the mask by
+            phase randomization
+
+ o FEATURE: Chapi: interpolate_conformations() and
+            interpolate_conformations_on_domain(): a multi-model
+            molecule that is the linear interpolation between two
+            conformations
+
+ o FEATURE: Chapi: interdomain_rotation_analysis(): the per-residue
+            percentage of the rotation between two conformations
+            (as in DynDom), for finding the hinge residues
+
+ o CHANGE:  Adding hydrogen atoms: Asn and Gln amides and His rings
+            are flipped when the contact dots are clearly better for
+            the flipped orientation. The His tautomer is chosen with
+            the orientation of the ring, and hydroxyls that can
+            hydrogen bond to each other are optimized together
+
+ o CHANGE:  Chapi: add_hydrogen_atoms() returns 2 when some residues
+            were left without hydrogen atoms (e.g. a ligand with no
+            dictionary)
+
+ o CHANGE:  The Acedrg menu items of the CCP4 module are greyed out
+            when acedrg is not in the path
+
+ o CHANGE:  pyrogen: the AceDRG SQLite tables are now in the XDG
+            data directory (they were in the cache directory)
+
+ o CHANGE:  The limit on the number of threads (COOT_N_THREADS,
+            set_max_number_of_threads()) is now respected by map
+            partitioning, ligand fitting, the residue tracer and
+            others. In the Chapi, set_max_number_of_threads(0) means
+            "use the default"
+
+ o CHANGE:  colour_map_by_other_map_py(): the colour table is now a
+            list of [stop, [r, g, b]] colour stops (as in the Chapi)
+            and the 3rd and 4th arguments are min_value and
+            max_value
+
+ o CHANGE:  "Import Molecule" looks in Coot's own dictionaries
+            first, and gives an error dialog if the molecule cannot
+            be made
+
+ o CHANGE:  "Go To Blob" uses the displayed map if the refinement
+            map is not displayed
+
+ o CHANGE:  A copy of a map has the contour level of the original
+
+ o CHANGE:  Map Box/Centre navigation gives a warning if the
+            refinement map is not set
+
+ o CHANGE:  "Simple Mutate" of nucleotides deletes the hydrogen
+            atoms
+
+ o CHANGE:  JSON-RPC: a request that cannot be handled now gets a
+            JSON-RPC error object in reply (it was an empty reply)
+            [suggested by Alexis Rohou]. The RPC port listener is
+            not started unless the terminal is in AI mode
+
+ o CHANGE:  Without VTE (e.g. on Windows) the AI and Command
+            terminals are inactive [Bernhard Lohkamp]
+
+ o BUG-FIX: Hydrogen bonds: when the model had hydrogen atoms, most
+            hydrogen bonds were missed by the heavy-atom analysis.
+            The result no longer depends on the model having
+            hydrogen atoms
+
+ o BUG-FIX: Refinement and ligand validation: a hydrogen bond
+            donated by a hydrogen atom of a neighbouring residue
+            was scored as a clash
+
+ o BUG-FIX: Refinement: a hydrogen atom of a donor in a dictionary
+            from Acedrg (energy type "H") now gets the hydrogen bond
+            distance in the non-bonded contact restraints, and that
+            distance no longer depends on the order of the atoms
+
+ o BUG-FIX: Refinement: metal atoms are now recognised as metals (by
+            element, it was by atom name) for the non-bonded
+            contacts
+
+ o BUG-FIX: Adding hydrogen atoms: residues with alternate
+            conformations for only some of their atoms now get their
+            hydrogen atoms, a His with alternate conformations is no
+            longer doubly protonated, and the His N-H bond has the
+            same length as the other N-H bonds
+
+ o BUG-FIX: Contact dots: two hydroxyls that point their hydrogen
+            atoms at each other are not a hydrogen bond, and a
+            clashing hydrogen atom is scored as such (not as its
+            parent atom)
+
+ o BUG-FIX: The environment distances are updated when the view
+            jumps (e.g. on reviewing waters that are far apart)
+            [reported by Kevin Jude]
+
+ o BUG-FIX: On reading coordinates, the dictionaries for the residue
+            types without one are looked for again
+
+ o BUG-FIX: The RDKit chemical features file is found when the RDKit
+            is not in Coot's prefix (Homebrew, conda): the chemical
+            features were silently empty
+
+ o BUG-FIX: pyrogen (the script) finds its own modules, and
+            PYROGEN_PYTHON chooses the Python interpreter
+
+ o BUG-FIX: Carbohydrates: a spurious bond (e.g. C1-O3 beside the
+            real C1-O4) is no longer drawn between linked residues
+
+ o BUG-FIX: Adding hydrogen atoms to large models is much faster
+            (it took minutes for some)
+
+ o BUG-FIX: Ramachandran validation graph: the bars were nearly all
+            red [Oliver Clarke]
+
+ o BUG-FIX: Ramachandran plot: "Outliers Only" is respected when
+            picking, and "Close" no longer closes the whole box
+
+ o BUG-FIX: Fix a crash on drag and drop of an mtz file without
+            phases
+
+ o BUG-FIX: "Renumber Residues" with multiple models (when the
+            first model was not the one selected)
+
+ o BUG-FIX: The optional resolution limits can be enabled again
+
+ o BUG-FIX: set_vertical_toolbar_style() works again
+
+ o BUG-FIX: The drag handle of the validation pane no longer
+            disappears
+
+ o BUG-FIX: The central atom is unlabelled when spacing backwards
+            through the chain
+
+ o BUG-FIX: Fancy mode: Models are drawn at the screen centre, and
+            textured meshes are drawn correctly with shadows
+
+ o BUG-FIX: Reading large maps (offsets overflowed) and gzipped
+            maps is more robust [Bernhard Lohkamp]
+
+ o BUG-FIX: Chapi: EM maps whose data does not start at the origin
+            of the cell were contoured cut into the corners of the
+            cell, and write_map() moved them
+
+ o BUG-FIX: Chapi: set_make_backups() now turns the backups on and
+            off (it had no effect)
+
+ o BUG-FIX: Chapi: fit_ligand_right_here() used a map after the
+            molecules had been moved [Clement Degut]
+
+ o BUG-FIX: Chapi: replace_residue() left the atom selection out of
+            date
+
+-----
+
   Release Notes for 1.3.5
 
  o FEATURE: Command palette: press "/" (or use About -> Search

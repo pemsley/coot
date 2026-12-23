@@ -27,6 +27,7 @@
 #include <cctype>
 #include <iostream>
 #include <set>
+#include <string.h>
 
 #include "selection-language.hh"
 

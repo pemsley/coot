@@ -57,7 +57,7 @@ EXTRA_DIST = pyrogen-swig.i
 # -iwithsysroot /System/Library/Frameworks/Python.framework/Versions/2.7/include/python2.7
 # and swig barfs on that. So instead of AM_CPPFLAGS let's make a variable for just swig
 pyrogen-swig.cc: $(top_srcdir)/pyrogen/pyrogen-swig.i $(top_srcdir)/pyrogen/restraints.hh
-	swig $(SWIG_CPPFLAGS) -o $@ -python -shadow -c++ $<
+	$(SWIG) $(SWIG_CPPFLAGS) -o $@ -python -shadow -c++ $<
 
 # weird:
 # mmdb2-interface.cc doesn't have its own object code - it is compiled at the end
