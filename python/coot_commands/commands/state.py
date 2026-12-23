@@ -14,13 +14,14 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
 # Lesser General Public License for more details.
 
-"""Session state commands: undo (and, in future, redo)."""
+"""Session state commands: undo."""
 
 from __future__ import annotations
 
 from typing import Optional
 
 from coot_commands.registry import command
+from coot_commands.types import CommandError
 
 try:
     import coot
@@ -28,16 +29,21 @@ except ImportError:
     coot = None
 
 
-CATEGORY = "State"
+CATEGORY = "Build & edit"
 
 
-@command(r"undo",
+@command(template="undo",
          examples=["undo"],
          category=CATEGORY,
          notes="Undoes the last modification.")
 def undo(**_: Optional[str]) -> str:
     """Undo the last action."""
-    if coot is not None:
-        coot.apply_undo()
+    if coot is None:
+        return "Undid the last action"
+    state = coot.apply_undo()
+    if state == -2:
+        return "Several models have changes - choose which one to undo in the Undo dialog"
+    if not state:
+        raise CommandError("nothing to undo")
     return "Undid the last action"
 

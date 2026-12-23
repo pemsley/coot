@@ -14,14 +14,11 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
 # Lesser General Public License for more details.
 
-"""Whole-model operations: merging and superposing models.
-
-These act on entire molecules at once (unlike the per-residue edits in
-:mod:`coot_commands.commands.model_edit`), so they always name their models
-explicitly rather than defaulting to the active one.
-"""
+"""Whole-model operations: merging and superposing models."""
 
 from __future__ import annotations
+
+import re
 
 from typing import Optional
 
@@ -34,44 +31,60 @@ except ImportError:
     coot = None
 
 
-CATEGORY = "Models"
+CATEGORY = "Files & models"
 
 
-@command(r"merge model[s]? (?P<first>\d+) (?:and|into|with|\+) model[s]? (?P<second>\d+)",
-         examples=["merge model 1 and model 2"],
+@command(template="merge [model|models] {sources=\\d+(?:(?:,| and|, and) \\d+)*} into [model] {target=\\d+}",
+         examples=["merge model 2 into model 0", "merge models 2 and 3 into model 0"],
          category=CATEGORY,
-         notes="Merges the second model into the first, so the combined model "
-               "keeps the first model's number.")
-def merge_models(first: str, second: str) -> str:
-    """Merge one model into another."""
-    target = require_model(as_int(first, "model number"))
-    source = require_model(as_int(second, "model number"))
-    if target == source:
-        raise CommandError("cannot merge a model into itself")
+         arg_types={"sources": ArgType.MODEL, "target": ArgType.MODEL},
+         notes="Copies the listed models into the base model (the one after 'into'), which "
+               "keeps its number; the merged models are hidden and made inactive, as File > Merge "
+               "Molecules does.")
+def merge_models(sources: str, target: str) -> str:
+    """Merge models into a base model."""
+    base = require_model(as_int(target, "model number"))
+    merged = [require_model(int(n)) for n in re.findall(r"\d+", sources)]
+    if base in merged:
+        raise CommandError(f"cannot merge model {base} into itself")
     if coot is not None:
-        coot.merge_molecules_py([source], target)
-    return f"Merged model {source} into model {target}"
+        result = coot.merge_molecules_py(merged, base)
+        if not (isinstance(result, (list, tuple)) and result and result[0]):
+            raise CommandError(f"could not merge into model {base}")
+        coot.graphics_draw()
+    names = ", ".join(str(m) for m in merged[:-1]) + (" and " if len(merged) > 1 else "") + str(merged[-1])
+    return f"Merged model{'s' if len(merged) > 1 else ''} {names} into model {base}"
 
 
-@command(r"superpose (?:model )?(?P<source>\S+) (?:onto|on|to) "
-         r"(?:model )?(?P<target>\S+)"
-         r"(?P<inplace> in[- ]?place| moving| no[- ]?copy)?",
-         examples=["superpose model 0 onto model 1",
-                   "superpose model 0 onto model 1 in place"],
+@command(template="superpose [model] {source} (onto|on|to) [model] {target}",
+         examples=["superpose model 0 onto model 1"],
          category=CATEGORY,
          arg_types={"source": ArgType.MODEL, "target": ArgType.MODEL},
          notes="Superposes the source model onto the target (reference) model "
                "by secondary-structure matching (SSM). By default a superposed "
                "copy is made, leaving the source model untouched; add 'in "
                "place' to move the source model itself instead.")
-def superpose_models(source: str, target: str,
-                     inplace: Optional[str] = None) -> str:
-    """Superpose one model onto another (SSM)."""
+def superpose_models(source: str, target: str) -> str:
+    """Superpose a copy of one model onto another (SSM)."""
+    return _superpose(source, target, True)
+
+
+@command(template="superpose [model] {source} (onto|on|to) [model] {target} (in place)",
+         examples=["superpose model 0 onto model 1 in place"],
+         category=CATEGORY,
+         arg_types={"source": ArgType.MODEL, "target": ArgType.MODEL},
+         synonyms={"in place": ["moving", "no copy"]},
+         notes="Moves the source model itself rather than making a superposed copy.")
+def superpose_models_in_place(source: str, target: str) -> str:
+    """Superpose one model onto another (SSM), moving it in place."""
+    return _superpose(source, target, False)
+
+
+def _superpose(source: str, target: str, copy: bool) -> str:
     imol_source = require_model(as_int(source, "model number"))
     imol_target = require_model(as_int(target, "model number"))
     if imol_source == imol_target:
         raise CommandError("cannot superpose a model onto itself")
-    copy = inplace is None
     if coot is not None:
         # superpose(reference, moving, flag): flag 1 copies the moving
         # molecule to a new one, 0 moves it in place.

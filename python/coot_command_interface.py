@@ -40,11 +40,16 @@ def run_command(text: Optional[str]) -> str:
 
     try:
         from coot_commands.registry import dispatch
+        from coot_commands.types import CommandError
     except Exception as e:
         return f"Error: could not load command modules: {e}"
 
     try:
         result = dispatch(text)
+    except CommandError as e:
+        misread = str(e).startswith("Couldn't select") and _first_takes_selection(text)
+        hint = _missing_value_hint(text) if misread else None
+        return f"Error: {hint or e}"
     except Exception as e:
         import traceback
         detail = str(e) or repr(e)
@@ -53,9 +58,50 @@ def run_command(text: Optional[str]) -> str:
                 f"{tb}")
 
     if result is None:
+        hint = _missing_value_hint(text)
+        if hint:
+            return f"Error: {hint}"
         return f"Unrecognised command: {text.strip()!r}  (try \"help\")"
 
     return result
+
+
+def _missing_value_hint(text: str) -> Optional[str]:
+    try:
+        from coot_commands.completion import missing_value
+        return missing_value(text)
+    except Exception:
+        return None
+
+
+def _first_takes_selection(text: str) -> bool:
+    """Is the command that ran a selection command (which accepts almost any words)?"""
+    from coot_commands.registry import all_commands, normalise
+    from coot_commands.types import ArgType
+    norm = normalise(text)
+    first = next((c for c in all_commands() if c.match(norm)), None)
+    return first is not None and ArgType.SELECTION in first.arg_types.values()
+
+
+_KIND_COLOURS = {
+    "value": (0x35, 0x84, 0xe4),
+    "selection": (0x26, 0xa2, 0x69),
+    "name": (0x91, 0x41, 0xac),
+}
+
+
+def _coloured(label: str, kind: str) -> str:
+    from coot_commands import ansi
+    if kind == "colour":
+        try:
+            from coot_commands.types import resolve_colour
+            rgb = resolve_colour(label)
+        except Exception:
+            return label
+        luminance = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+        return label if luminance < 0.12 or luminance > 0.85 else ansi.colourise(label, rgb)
+    rgb = _KIND_COLOURS.get(kind)
+    return ansi.colourise(label, rgb) if rgb else label
 
 
 def complete_command(text: Optional[str]) -> str:
@@ -68,13 +114,17 @@ def complete_command(text: Optional[str]) -> str:
     complete".  Never raises.
     """
     try:
-        from coot_commands.completion import complete
-        replacement, options = complete(text or "")
+        from coot_commands.completion import complete_with_kinds
+        replacement, options = complete_with_kinds(text or "")
     except Exception:
         return ""
 
     if not replacement and not options:
+        if text and text[-1].isspace():
+            hint = _missing_value_hint(text)
+            if hint:
+                return text + "\n" + hint
         return ""
     if options:
-        return replacement + "\n" + "  ".join(options)
+        return replacement + "\n" + "  ".join(_coloured(label, kind) for label, kind in options)
     return replacement

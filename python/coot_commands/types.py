@@ -16,22 +16,15 @@
 
 """Shared argument coercion and entity resolution for commands.
 
-Command handlers receive their regex named groups as strings (or ``None``
-for an omitted optional group).  The helpers here turn those into the
-values the Coot API wants - integers, molecule numbers resolved to the
-active model/map, RGB colours - in one place, so handlers stay short and
-behave consistently.
-
-When a molecule is not named, we fall back to the *active* molecule (the
-one the GUI menus would act on): ``resolve_model`` uses the active
-residue's molecule, and ``resolve_map`` uses the refinement map.
+When a molecule is not named, we fall back to the *active* molecule.
 """
 
 from __future__ import annotations
 
 import enum
 import os
-from typing import Any, List, Optional
+import re
+from typing import Any, List, NamedTuple, Optional
 
 try:
     import coot
@@ -40,11 +33,15 @@ except ImportError:
 
 
 class CommandError(Exception):
-    """Raised when an argument cannot be resolved.
+    """Raised when an argument cannot be resolved."""
 
-    ``dispatch`` lets this propagate; the entry point turns it into a
-    readable message for the user, so handlers can validate freely.
-    """
+
+class NoMatch(CommandError):
+    """Raised by a handler whose pattern matched text it can't use, so dispatch tries the next command."""
+
+
+class UnreadSelection(NoMatch):
+    """A NoMatch whose reason is reported if no other command matches."""
 
 
 def _require_coot() -> Any:
@@ -54,13 +51,7 @@ def _require_coot() -> Any:
 
 
 def first_present(*values: Optional[str]) -> Optional[str]:
-    """Return the first non-``None`` value, or ``None`` if all are ``None``.
-
-    Handy where regex alternation captures the same argument under two group
-    names (e.g. ``model`` and ``model2``): ``resolve_model(first_present(
-    model, model2))`` replaces the ``model if model is not None else model2``
-    ternary that would otherwise appear in every such handler.
-    """
+    """Return the first non-``None`` value, or ``None`` if all are ``None``."""
     for value in values:
         if value is not None:
             return value
@@ -83,46 +74,91 @@ def as_float(value: Optional[str], what: str = "value") -> float:
         raise CommandError(f"expected a number for {what}, got {value!r}")
 
 
-# Canonical wording for the "argument is optional and defaults to the active
-# molecule" note.  Commands whose model/map group is optional append one of
-# these to their own ``notes`` (concatenating with a space) so the sentence
-# reads identically everywhere, rather than each command paraphrasing it.
 ACTIVE_MODEL_NOTE = "With no model number, acts on the active model."
+
+# Refining more residues than this at once asks for "confirm" first: each
+# residue is its own undo step, so a large refinement is hard to take back.
+LARGE_REFINEMENT = 50
+CONFIRM_NOTE = (f"More than {LARGE_REFINEMENT} residues at once asks you to add 'confirm' "
+                "to the end of the command first.")
+
+
+def ask_to_confirm(n_residues: int, what: str, command: str, confirm: Optional[str]) -> Optional[str]:
+    """The question to ask before acting on *n_residues*, or None to go ahead."""
+    if confirm or n_residues <= LARGE_REFINEMENT:
+        return None
+    return (f"This would {what} in one go. "
+            f"Type '{command} confirm' to go ahead.")
 ACTIVE_MAP_NOTE = "With no map number, acts on the active map."
 ACTIVE_RESIDUE_NOTE = ("With no residue named, acts on the active residue "
                        "(the one at the centre of the screen).")
 
 
-# A residue reference like "A/89" or "A 89" - a single-character chain id and a
-# (possibly negative) residue number, separated by a space or a slash.  Many
-# commands take one, so the regex fragment and its parser live here rather than
-# being copy-pasted into every module.  Embed the fragment in a pattern and
-# pass the captured groups straight to :func:`parse_res`.
-RES_SPEC = r"(?P<chain>[A-Za-z0-9])[ /](?P<resno>-?\d+)"
+# A residue reference, captured whole as the ``res`` group and read by
+# :func:`parse_res`.  Accepted forms:
+#
+#   A 89, A/89, A89     chain and residue number (A89 needs a letter chain id)
+#   A/89/CA             the same, naming an atom
+#   //A/89, /0/A/89     a CID; the first field is the Coot molecule number
+#   /0/A/89/CA          a CID naming an atom
+_CID = r"/\d*/[A-Za-z0-9]+/-?\d+(?:/[A-Za-z0-9']+)?"
+_SHORT_RES = (r"[A-Za-z0-9]/-?\d+(?:/[A-Za-z0-9']+)?"
+              r"|[A-Za-z0-9] -?\d+"
+              r"|[A-Za-z]-?\d+")
+RES_SPEC = r"(?P<res>" + _CID + r"|" + _SHORT_RES + r")"
 
-# The same reference made optional, with its own leading space: when the user
-# omits it the ``chain``/``resno`` groups arrive as ``None`` and the handler
-# falls back to the active residue via :func:`resolve_residue`.  Embed it
-# straight after the command word, e.g. ``rf"backrub{OPT_RES_SPEC}"``.  This is
-# what lets every per-residue command act on the residue at the screen centre
-# when no residue is named - and, just as importantly, keeps the command
-# *matching* in that case rather than falling through to a shorter command.
+# The same reference made optional, with its own leading space.  Embed it
+# straight after the command word, e.g. ``rf"backrub{OPT_RES_SPEC}"``.
 OPT_RES_SPEC = r"(?: " + RES_SPEC + r")?"
 
 
-def parse_res(chain: Optional[str], resno: Optional[str]) -> tuple[str, int]:
-    """Turn captured ``chain``/``resno`` groups into (upper chain id, int)."""
-    return str(chain).upper(), as_int(resno, "residue number")
+class ResidueRef(NamedTuple):
+    """A parsed residue reference; ``imol`` and ``atom`` are None when not given."""
+    imol: Optional[int]
+    chain: str
+    resno: int
+    atom: Optional[str]
+
+
+def parse_res(res: str) -> ResidueRef:
+    """Parse a residue reference captured by :data:`RES_SPEC`.
+
+    A CID keeps its chain id as typed, since chain ids are case-sensitive;
+    the short forms upper-case it, as "a 89" is almost always meant as "A 89".
+    """
+    text = str(res).strip()
+    cid = re.fullmatch(r"/(?P<imol>\d*)/(?P<chain>[^/ ]+)/(?P<resno>-?\d+)"
+                       r"(?:/(?P<atom>[^/ ]+))?", text)
+    if cid:
+        imol = cid["imol"]
+        return ResidueRef(int(imol) if imol else None, cid["chain"],
+                          int(cid["resno"]), cid["atom"])
+    short = re.fullmatch(r"(?P<chain>[A-Za-z0-9])(?:[ /]|(?<=[A-Za-z]))(?P<resno>-?\d+)"
+                         r"(?:/(?P<atom>[^/ ]+))?", text)
+    if short:
+        return ResidueRef(None, short["chain"].upper(), int(short["resno"]),
+                          short["atom"])
+    raise CommandError(f"can't read the residue {res!r} - write it as "
+                       "A 89, A/89, A89 or a CID such as //A/89 or /0/A/89/CA")
+
+
+def residue_ref_model(ref: ResidueRef, model: Optional[str] = None) -> int:
+    """The molecule a residue reference is in.
+
+    A CID's molecule number wins; naming two different molecules is an error.
+    """
+    if ref.imol is None:
+        return resolve_model(model)
+    if model is not None and resolve_model(model) != ref.imol:
+        raise CommandError(f"the CID names model {ref.imol} but the command "
+                           f"names model {model}")
+    return ref.imol
 
 
 def active_model() -> int:
     """Return the molecule number of the active model, or raise.
 
-    The active model is the one holding the *active residue* - the residue
-    at the centre of the screen (see :func:`active_residue`) - matching the
-    "active molecule" the GUI menus act on.  The Python binding is
-    ``active_residue_py``; we fall back to ``active_residue`` and then to
-    the first coordinate molecule for robustness across builds.
+    The active model is the one holding the *active residue*.
     """
     c = _require_coot()
     getter = getattr(c, "active_residue_py", None) or getattr(c, "active_residue", None)
@@ -148,33 +184,21 @@ def active_map() -> int:
 
 
 def resolve_model(value: Optional[str] = None) -> int:
-    """Resolve a model reference to a molecule number (imol).
-
-    Accepts a plain integer, or ``None``/"active"/"this"/"current" to mean
-    the active model.  This is also the hook for richer references later
-    ("the ligand", a model by name); keeping it here means every command
-    that takes a model gains them at once.
-    """
+    """Resolve a model reference to a molecule number (imol)."""
     if value is None or str(value).lower() in ("active", "this", "current", "it"):
         return active_model()
-    return as_int(value, "model number")
+    return require_model(as_int(value, "model number"))
 
 
 def resolve_map(value: Optional[str] = None) -> int:
     """Resolve a map reference to a molecule number, defaulting to the active map."""
     if value is None or str(value).lower() in ("active", "this", "current", "it"):
         return active_map()
-    return as_int(value, "map number")
+    return require_map(as_int(value, "map number"))
 
 
 def require_model(imol: int) -> int:
-    """Return *imol* if it is a loaded model molecule, else raise CommandError.
-
-    Use this for commands that name an explicit model number (rather than
-    defaulting to the active one) so a wrong or stale number - or a map number
-    - is reported clearly instead of being passed to the Coot API, where it
-    would silently misbehave or crash.
-    """
+    """Return *imol* if it is a loaded model molecule, else raise CommandError."""
     if coot is None:
         return imol
     if coot.is_valid_model_molecule(imol) == 1:
@@ -185,10 +209,7 @@ def require_model(imol: int) -> int:
 
 
 def require_map(imol: int) -> int:
-    """Return *imol* if it is a loaded map molecule, else raise CommandError.
-
-    The map analogue of :func:`require_model`.
-    """
+    """Return *imol* if it is a loaded map molecule, else raise CommandError."""
     if coot is None:
         return imol
     if coot.is_valid_map_molecule(imol) == 1:
@@ -201,12 +222,8 @@ def require_map(imol: int) -> int:
 def active_residue() -> tuple[int, str, int, str]:
     """Return (imol, chain_id, resno, ins_code) of the active residue, or raise.
 
-    The active residue is the one at the **centre of the screen** - Coot
-    picks the displayed atom closest to the rotation centre (with CA
-    substitution), so it tracks wherever the view is centred, not the last
-    click.  The Python binding is ``active_residue_py`` (falling back to
-    ``active_residue``), returning ``[imol, chain, resno, ins_code,
-    atom_name, ...]``.
+    The active residue is the one at the **centre of the screen**, not the
+    last click.
     """
     c = _require_coot()
     getter = getattr(c, "active_residue_py", None) or getattr(c, "active_residue", None)
@@ -216,29 +233,19 @@ def active_residue() -> tuple[int, str, int, str]:
     return active[0], active[1], active[2], active[3]
 
 
-def resolve_residue(chain: Optional[str] = None, resno: Optional[str] = None,
+def resolve_residue(res: Optional[str] = None,
                     model: Optional[str] = None) -> tuple[int, str, int, str]:
     """Resolve a residue reference to (imol, chain_id, resno, ins_code).
 
-    With *chain* and *resno* given, parses them (via :func:`parse_res`)
-    against the resolved model.  With neither given, falls back to the
-    *active* residue - the one at the centre of the screen (see
-    :func:`active_residue`) - which also fixes the model.  This is the
-    residue analogue of :func:`resolve_model`, so any command that names a
-    residue gains the "act on the residue at the screen centre" default just
-    by making its spec optional.
+    With no *res*, falls back to the *active* residue, which also fixes the
+    model.
     """
-    if chain is not None and resno is not None:
-        imol = resolve_model(model)
-        chain_id, res = parse_res(chain, resno)
-        resolved = (imol, chain_id, res, "")
+    if res is not None:
+        ref = parse_res(res)
+        resolved = (residue_ref_model(ref, model), ref.chain, ref.resno, "")
     else:
         resolved = active_residue()
-    # Bring it on screen before the command acts on it. This is the one place
-    # every per-residue command says which residue it means, so it is where
-    # "the view follows the work" belongs - a new command gets the behaviour
-    # without having to ask, and there is a single switch to turn it off. See
-    # coot_commands.focus; it is a no-op when autozoom is off and never raises.
+    # Bring it on screen before the command acts on it.
     from coot_commands.focus import follow_residue
     follow_residue(*resolved)
     return resolved
@@ -264,6 +271,29 @@ COLOURS: dict[str, tuple[float, float, float]] = {
 }
 
 
+def resolve_selection(text: str) -> str:
+    """Check *text* names a selection or is a valid selection expression that selects atoms."""
+    c = _require_coot()
+    n = c.count_atoms_in_selection(text)
+    if n < 0:
+        error = c.selection_last_error()
+        if error == "nothing is selected":
+            raise CommandError("Nothing is selected")
+        raise UnreadSelection(f"Couldn't select '{text}': {error}")
+    if n == 0:
+        raise CommandError(f"'{text}' selects no atoms")
+    return text
+
+
+def selection_names() -> List[str]:
+    if coot is None:
+        return []
+    try:
+        return [str(name) for name in coot.selection_names_py()]
+    except Exception:
+        return []
+
+
 def resolve_colour(name: str) -> tuple[float, float, float]:
     """Resolve a colour name to an (r, g, b) tuple, or raise CommandError."""
     key = str(name).strip().lower()
@@ -277,12 +307,7 @@ def resolve_colour(name: str) -> tuple[float, float, float]:
 #   Argument types (for tab completion)
 # ---------------------------------------------------------------------------
 #
-# A command declares the *type* of each of its regex named groups via the
-# ``arg_types`` argument to the ``@command`` decorator, e.g.
-# ``arg_types={"model": ArgType.MODEL}``.  The completion engine
-# (:mod:`coot_commands.completion`) asks the type for its current candidate
-# values, so pressing Tab after "show model " lists the loaded models.  The
-# type is metadata only - it does not affect how a command runs.
+# The type is metadata only - it does not affect how a command runs.
 
 
 def loaded_models() -> List[str]:
@@ -313,12 +338,7 @@ def colour_names() -> List[str]:
 
 
 def first_difference_map() -> Optional[int]:
-    """Molecule number of the first loaded difference (Fo-Fc) map, or None.
-
-    Several commands need a difference map that already exists - updating
-    maps needs one to write into, and 'difference map peaks' searches one -
-    so the "find the difference map" scan lives here rather than in each.
-    """
+    """Molecule number of the first loaded difference (Fo-Fc) map, or None."""
     if coot is None:
         return None
     for value in loaded_maps():
@@ -332,11 +352,7 @@ def first_difference_map() -> Optional[int]:
 
 
 def molecule_name(imol: int) -> str:
-    """Short, path-less name of a molecule, or "" if unavailable.
-
-    Prefers ``molecule_name_stub_py`` (name without directory or file
-    extension) and falls back to the full ``molecule_name``.
-    """
+    """Short, path-less name of a molecule, or "" if unavailable."""
     if coot is None:
         return ""
     try:
@@ -352,12 +368,7 @@ def molecule_name(imol: int) -> str:
 
 
 def describe_molecule(imol: int) -> str:
-    """A short ``'map N'`` / ``'model N'`` label for a molecule number.
-
-    Names the *kind* of molecule (not its filename), for messages like
-    "Deleted map 1". Falls back to ``"molecule N"`` when the number is neither
-    a valid map nor a valid model, or when Coot is unavailable.
-    """
+    """A short ``'map N'`` / ``'model N'`` label for a molecule number."""
     if coot is None:
         return f"molecule {imol}"
     try:
@@ -373,9 +384,7 @@ def describe_molecule(imol: int) -> str:
 def molecule_label(value: str) -> str:
     """Decorate a molecule-number string with its name, for display lists.
 
-    Returns e.g. ``"0 (tutorial-modern)"`` for completion menus, while the
-    value inserted into the command line stays the bare number.  Falls back
-    to the bare value when the number or name cannot be resolved.
+    Returns e.g. ``"0 (tutorial-modern)"``.
     """
     try:
         name = molecule_name(int(value))
@@ -387,20 +396,14 @@ def molecule_label(value: str) -> str:
 def path_candidates(partial: str) -> List[str]:
     """Filesystem completions for *partial*, the way a shell would.
 
-    The returned candidates are in the same textual form as *partial* (the
-    typed directory prefix, including any ``~`` or relative part, is kept
-    verbatim) so the completion engine's prefix filter keeps them; the prefix
-    is expanded only to *read* the directory.  Directories gain a trailing
-    ``/`` so a further Tab descends into them.  Matching is case-insensitive
-    to suit the common case-insensitive macOS filesystem, and hidden entries
-    are shown only once the fragment being matched starts with a dot.
+    The typed directory prefix is kept verbatim so the completion engine's
+    prefix filter keeps them; it is expanded only to *read* the directory.
+    Matching is case-insensitive to suit the case-insensitive macOS
+    filesystem.
     """
     partial = partial or ""
-    # Bare "~" -> offer "~/" so the next Tab descends into home.
     if partial == "~":
         return ["~/"]
-    # Split into the typed directory prefix (kept verbatim) and the basename
-    # fragment that entries are matched against.
     sep = partial.rfind("/")
     dir_prefix = partial[:sep + 1]          # includes trailing "/", or "" if none
     fragment = partial[sep + 1:]
@@ -431,23 +434,32 @@ def _path_label(value: str) -> str:
 
 
 class ArgType(enum.Enum):
-    """The kind of value a command argument accepts.
-
-    Each member knows how to enumerate its current candidate values via
-    :meth:`candidates`, which the completion engine calls when the user
-    presses Tab at that argument's position.  Add a member here (and a
-    branch in :meth:`candidates`) to teach completion about a new kind of
-    argument; commands then opt in with ``arg_types={"group": ArgType.X}``.
-
-    A member whose candidates depend on what the user has typed so far (a
-    filesystem :data:`PATH`) implements :meth:`candidates_for` instead; the
-    completion engine prefers it and passes the partial word.
-    """
+    """The kind of value a command argument accepts."""
 
     MODEL = "model"
     MAP = "map"
     COLOUR = "colour"
     PATH = "path"
+    RESIDUE = "residue"
+    SELECTION = "selection"
+    SELECTION_NAME = "selection name"
+    NAME = "name"
+    NUMBER = "number"
+
+    @property
+    def pattern(self) -> str:
+        """The regex a template slot of this type matches."""
+        if self is ArgType.SELECTION:
+            return r".+?"
+        if self is ArgType.NUMBER:
+            return r"-?\d+(?:\.\d+)?"
+        if self is ArgType.RESIDUE:
+            return _CID + r"|" + _SHORT_RES
+        if self is ArgType.COLOUR:
+            return r"[A-Za-z]+(?: [A-Za-z]+)?"
+        if self is ArgType.PATH:
+            return r"\S+"
+        return r"\S+?"
 
     def candidates(self) -> List[str]:
         """Return the current completion candidates for this type."""
@@ -457,29 +469,20 @@ class ArgType(enum.Enum):
             return loaded_maps()
         if self is ArgType.COLOUR:
             return colour_names()
-        # PATH has no fixed candidate set - it is completed against the typed
-        # word via candidates_for(); returning [] here also makes the matcher
-        # treat a typed path as a free-form value it need not verify.
+        if self is ArgType.SELECTION or self is ArgType.SELECTION_NAME:
+            return selection_names()
+        # Returning [] here also makes the matcher treat a typed path as a
+        # free-form value it need not verify.
         return []
 
     def candidates_for(self, partial: str) -> List[str]:
-        """Candidates for a *partial* word - path-aware for :data:`PATH`.
-
-        Other types ignore *partial* and fall back to :meth:`candidates`; the
-        engine still prefix-filters the result, so the behaviour is unchanged.
-        """
+        """Candidates for a *partial* word - path-aware for :data:`PATH`."""
         if self is ArgType.PATH:
             return path_candidates(partial)
         return self.candidates()
 
     def label(self, value: str) -> str:
-        """A display label for a candidate value, shown in Tab completion.
-
-        The value inserted into the command line is unchanged; this only
-        affects what the user sees in the option list.  Model and map
-        numbers gain their molecule name (e.g. "0 (tutorial-modern)"); a
-        path shows just its final component.
-        """
+        """A display label for a candidate value, shown in Tab completion."""
         if self is ArgType.MODEL or self is ArgType.MAP:
             return molecule_label(value)
         if self is ArgType.PATH:

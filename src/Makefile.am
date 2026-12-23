@@ -139,7 +139,7 @@ dist_cootdata_DATA = atom-label.shader blur.shader central-cube.shader \
 		     map.shader model.shader screen.shader \
 		     moleculestotriangles.shader \
 		     instanced-objects.shader particles.shader lines.shader \
-		     draw-map-cap.shader lines-pulse.shader rama-balls.shader \
+		     draw-map-cap.shader lines-pulse.shader rama-balls.shader selection-halo.shader \
 		     hud-geometry-tooltip-text.shader \
 		     residue-markers.shader extra-distance-restraints.shader \
 		     residue-markers-for-ssao.shader \
@@ -195,6 +195,7 @@ coot_wrap_python_pre.cc: $(top_srcdir)/src/c-interface.h      \
                          $(top_srcdir)/src/coot.i             \
                          $(top_srcdir)/src/cc-interface-ncs.hh  \
                          $(top_srcdir)/src/cc-interface-molecular-representation.hh  \
+                         $(top_srcdir)/src/cc-interface-selections.hh  \
                          $(top_srcdir)/src/cc-interface-scripting.hh \
                          $(top_srcdir)/src/lbg-interface.hh   \
                          $(top_srcdir)/src/c-interface-refine.hh \
@@ -535,6 +536,10 @@ libcootsumo_la_SOURCES = \
 	cc-interface-validation.cc      \
 	cc-interface-user-defined-atom-colours.hh \
 	cc-interface-user-defined-atom-colours.cc \
+	cc-interface-selections.hh \
+	cc-interface-selections.cc \
+	graphics-info-selections.cc \
+	named-selection.hh \
 	cc-interface-molecular-representation.hh  \
 	canvas-fixes.hh          \
 	pythonic-cfc.cc pythonic-cfc.hh            \

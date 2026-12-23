@@ -16,20 +16,8 @@
 
 """Turn dictated speech into the canonical text the command patterns expect.
 
-macOS Dictation (and other speech-to-text) types its transcription straight
-into the focused field, so a spoken command arrives as ordinary text - but
-worded the way people speak rather than the way the command regexes are
-written.  :func:`from_speech` rewrites those spoken forms into the canonical
-tokens, and :func:`~coot_commands.registry.dispatch` runs it on every input,
-so "superpose model zero onto model one" reaches the same handler as
-"superpose model 0 onto model 1".
-
-It only ever rewrites number words, "point"/"minus" and spoken separators; a
-command that is already typed with digits passes through unchanged, so this is
-safe to run on all input, not just dictated input.  No command keyword is a
-number word, and the number words themselves are spelled distinctly from their
-homophones ("two" not "to", "four" not "for"), so the rewrite does not clash
-with the vocabulary.
+A command already typed with digits passes through unchanged, so this is
+safe to run on all input.
 """
 
 from __future__ import annotations
@@ -77,9 +65,6 @@ def _parse_number(tokens: List[str], start: int) -> Tuple[int, int]:
     while start + count < n:
         w = tokens[start + count].lower()
         if w in _UNITS:
-            # A unit fits after a tens word ("forty" "five") or a hundred
-            # boundary, but never straight after another unit/teen - so a
-            # number read out digit by digit ("four" "five") is not merged.
             if unit_open:
                 break
             current += _NUMBER_WORDS[w]
@@ -122,6 +107,10 @@ _NEGATIVE = re.compile(r"\b(?:minus|negative|dash) (\d)", re.IGNORECASE)
 _SPACED_SLASH = re.compile(r"(?<=\S) +/ +(?=\S)")
 
 
+# "next one" is a pronoun, not a number.
+_ONE_AS_PRONOUN = frozenset(("next", "previous", "prev", "last"))
+
+
 def from_speech(text: str) -> str:
     """Rewrite dictated *text* into canonical command text.
 
@@ -138,6 +127,10 @@ def from_speech(text: str) -> str:
     out: List[str] = []
     i = 0
     while i < len(tokens):
+        if tokens[i].lower() == "one" and i > 0 and tokens[i - 1].lower() in _ONE_AS_PRONOUN:
+            out.append(tokens[i])
+            i += 1
+            continue
         value, consumed = _parse_number(tokens, i)
         if consumed:
             out.append(str(value))

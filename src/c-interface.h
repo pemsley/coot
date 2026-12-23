@@ -1601,7 +1601,7 @@ int  backup_state(int imol);
  * Undo Molecule chooser dialog is shown. Undo is not applied to an
  * undisplayed molecule.
  *
- * @return 1 on succesful undo, 0 on failed to undo.
+ * @return 1 on succesful undo, 0 on failed to undo, -2 when the choice of molecule is ambiguous.
  */
 int apply_undo();		/* "Undo" button callback */
 

@@ -14,13 +14,7 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
 # Lesser General Public License for more details.
 
-"""Commands for fitting ligands into density.
-
-The workflow mirrors Coot's Ligand > Find Ligands dialog: fetch the
-ligand's dictionary as a molecule with ``get_monomer``, register the
-protein, map and ligand for the search, then run ``execute_ligand_search``
-which returns the molecule numbers of the fitted solutions.
-"""
+"""Commands for fitting ligands into density."""
 
 from __future__ import annotations
 
@@ -35,18 +29,15 @@ except ImportError:
     coot = None
 
 
-CATEGORY = "Ligand"
+CATEGORY = "Build & edit"
 
 
 def _fit_ligand(comp_id: str, imol_protein: int, imol_map: int,
                 here: bool) -> str:
     """Fit the ligand ``comp_id`` into ``imol_map`` and report the result.
 
-    ``here`` restricts the search to the current view centre (Ligand >
-    Find Ligands "Here"); otherwise the whole map is clustered and the top
-    sites searched.  We fetch the ligand's dictionary as a molecule via
-    ``get_monomer`` (which pulls the standard restraints for known codes),
-    clear any ligands left over from a previous search, then run it.
+    ``here`` restricts the search to the current view centre; otherwise the
+    whole map is clustered and the top sites searched.
     """
     if coot is None:
         return f"Fitted ligand {comp_id}"
@@ -66,9 +57,8 @@ def _fit_ligand(comp_id: str, imol_protein: int, imol_map: int,
     solutions = coot.execute_ligand_search_py()
     solutions = list(solutions) if isinstance(solutions, (list, tuple)) else []
 
-    # The input ligand molecule was only needed as a search template; hide
-    # it so it does not clutter the view alongside the fitted copies.
-    coot.set_mol_displayed(imol_ligand, 0)
+    # The input ligand molecule was only needed as a search template.
+    coot.close_molecule(imol_ligand)
 
     where = "at the view centre" if here else f"across map {imol_map}"
     if not solutions:
@@ -77,14 +67,16 @@ def _fit_ligand(comp_id: str, imol_protein: int, imol_map: int,
             f"in molecule(s) {', '.join(str(s) for s in solutions)}")
 
 
-@command(r"(?:fit|find) ligand (?P<comp>[A-Za-z0-9]{1,5})"
-         r"(?: (?:into |to |in )?model (?P<model>\S+))?"
-         r"(?: (?:into |to |in |against |using )?map (?P<map>\S+))?"
-         r"(?P<here> here)?",
+@command(template=["fit ligand {comp=[A-Za-z0-9]{1,5}} [{here=here}]",
+                   "fit ligand {comp=[A-Za-z0-9]{1,5}} [in|into|to] model {model} [{here=here}]",
+                   "fit ligand {comp=[A-Za-z0-9]{1,5}} [in|into|to|against|using] map {map} [{here=here}]",
+                   "fit ligand {comp=[A-Za-z0-9]{1,5}} [in|into|to] model {model} "
+                   "[in|into|to|against|using] map {map} [{here=here}]"],
          examples=["fit ligand LIG", "fit ligand ATP here",
-                   "find ligand NAG into model 0 map 1"],
+                   "fit ligand NAG into model 0 map 1"],
          category=CATEGORY,
-         arg_types={"model": ArgType.MODEL, "map": ArgType.MAP},
+         arg_types={"comp": ArgType.NAME, "model": ArgType.MODEL, "map": ArgType.MAP},
+         synonyms={"fit": ["find"]},
          notes="Fits a ligand (by three-letter code) into density, the same "
                "as Ligand > Find Ligands. Uses the active model and the "
                "refinement map by default. Add 'here' to search only at the "
