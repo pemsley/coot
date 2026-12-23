@@ -441,6 +441,15 @@ NB_MODULE(coot_headless_api, m) {
          &molecules_container_t::copy_fragment_using_cid,
          nb::arg("imol"), nb::arg("multi_cid"),
          get_docstring_from_xml("copy_fragment_using_cid").c_str())
+    .def("interpolate_conformations",
+         &molecules_container_t::interpolate_conformations,
+         nb::arg("imol_1"), nb::arg("imol_2"), nb::arg("n_frames"), nb::arg("superpose_flag"),
+         get_docstring_from_xml("interpolate_conformations").c_str())
+    .def("interpolate_conformations_on_domain",
+         &molecules_container_t::interpolate_conformations_on_domain,
+         nb::arg("imol_1"), nb::arg("imol_2"), nb::arg("n_frames"), nb::arg("tolerance"),
+         nb::arg("domain_index"),
+         get_docstring_from_xml("interpolate_conformations_on_domain").c_str())
     .def("copy_fragment_using_residue_range",
          &molecules_container_t::copy_fragment_using_residue_range,
          nb::arg("imol"), nb::arg("chain_id"), nb::arg("res_no_start"), nb::arg("res_no_end"),
@@ -1220,6 +1229,10 @@ NB_MODULE(coot_headless_api, m) {
          &molecules_container_t::peptide_omega_analysis,
          nb::arg("imol_model"),
          get_docstring_from_xml("peptide_omega_analysis").c_str())
+    .def("interdomain_rotation_analysis",
+         &molecules_container_t::interdomain_rotation_analysis,
+         nb::arg("imol_1"), nb::arg("imol_2"), nb::arg("tolerance") = 1.5, nb::arg("window_size") = 9,
+         get_docstring_from_xml("interdomain_rotation_analysis").c_str())
     .def("print_secondary_structure_info",
          &molecules_container_t::print_secondary_structure_info,
          nb::arg("imol"),

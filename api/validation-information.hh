@@ -83,11 +83,12 @@ namespace coot {
                if (res.function_value > max) max = res.function_value;
             }
          }
-         if (n > 0) {
-            min_max.min = min;
-         } else {
-            min_max.max = max;
-         }
+         if (n == 0)
+            min_max.is_set = false;
+         else
+            min_max.is_set = true;
+         min_max.min = min;
+         min_max.max = max;
       }
 
       //! get the stats for the data in this validation container

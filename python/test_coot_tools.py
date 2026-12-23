@@ -64,23 +64,23 @@ def test_tool_names_are_unique():
 
 
 def test_required_and_optional_params_from_signature():
-    # go_to_residue(chain, resno, model=None): chain/resno required, model not.
-    tool = _tool_named("go_to_residue")
+    # fit_ligand(comp, model=None, map=None, here=None): comp required, the rest not.
+    tool = _tool_named("fit_ligand")
     assert tool is not None
     params = tool["function"]["parameters"]
-    assert set(params["properties"]) == {"chain", "resno", "model"}
-    assert set(params["required"]) == {"chain", "resno"}
+    assert set(params["properties"]) == {"comp", "model", "map", "here"}
+    assert set(params["required"]) == {"comp"}
 
 
 def test_arg_type_enriches_description_and_omit_hint():
-    tool = _tool_named("go_to_residue")
+    tool = _tool_named("fit_ligand")
     model_desc = tool["function"]["parameters"]["properties"]["model"]["description"]
     assert "Model" in model_desc
     assert "active" in model_desc  # optional -> omit hint appended
 
 
 def test_examples_included_in_description():
-    tool = _tool_named("go_to_residue")
+    tool = _tool_named("fit_ligand")
     assert "Example phrasings" in tool["function"]["description"]
 
 
@@ -117,9 +117,9 @@ def test_execute_tool_reports_command_error():
 
 
 def test_command_tools_subset_by_name():
-    tools = command_tools(names=["go_to_residue", "no_such_command"])
+    tools = command_tools(names=["zoom_selection", "no_such_command"])
     names = [t["function"]["name"] for t in tools]
-    assert names == ["go_to_residue"]  # unknown names are dropped
+    assert names == ["zoom_selection"]  # unknown names are dropped
 
 
 def test_command_to_tool_matches_registry_entry():
@@ -398,12 +398,12 @@ def test_socket_executor_builds_execute_tool_call():
 
     port = _fake_coot_server(responder)
     execute = make_socket_executor(CootSocketClient(port=port))
-    result = execute("go_to_residue", {"chain": "A", "resno": "45"})
+    result = execute("go_to_residue", {"res": "A/45"})
     assert result == "Centred on A/45 of model 0"
     # The generated code invokes execute_tool with the name and JSON args.
     assert "execute_tool" in seen["code"]
     assert "go_to_residue" in seen["code"]
-    assert '"chain": "A"' in seen["code"] or "'chain': 'A'" in seen["code"]
+    assert '"res": "A/45"' in seen["code"] or "'res': 'A/45'" in seen["code"]
 
 
 # --- agent_serve event loop -------------------------------------------------
@@ -689,18 +689,17 @@ def test_stream_reassembles_a_tool_call_split_across_chunks():
     message = _assemble_stream(_sse(
         _delta(tool_calls=[{"index": 0, "id": "call_1", "type": "function",
                             "function": {"name": "score_residue",
-                                         "arguments": "{\"chain\""}}]),
+                                         "arguments": "{\"res\""}}]),
         _delta(tool_calls=[{"index": 0,
-                            "function": {"arguments": ":\"A\",\"resno\""}}]),
+                            "function": {"arguments": ":\"A/"}}]),
         _delta(tool_calls=[{"index": 0,
-                            "function": {"arguments": ":\"45\"}"}}]),
+                            "function": {"arguments": "45\"}"}}]),
     ))
     calls = message["tool_calls"]
     assert len(calls) == 1
     assert calls[0]["id"] == "call_1"
     assert calls[0]["function"]["name"] == "score_residue"
-    assert json.loads(calls[0]["function"]["arguments"]) == {
-        "chain": "A", "resno": "45"}
+    assert json.loads(calls[0]["function"]["arguments"]) == {"res": "A/45"}
 
 
 def test_stream_keeps_parallel_tool_calls_apart_and_ordered():

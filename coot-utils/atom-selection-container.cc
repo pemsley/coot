@@ -25,6 +25,7 @@
 
 #include <string.h>
 #include "utils/coot-utils.hh"
+#include "coot-coord-utils.hh"
 #include "atom-selection-container.hh"
 #include "read-sm-cif.hh"
 #include "coot-shelx.hh"
@@ -185,7 +186,64 @@ get_atom_selection(std::string pdb_name,
    };
 
 #ifdef USE_GEMMI
-   auto transfer_links = [add_links_to_models] (const gemmi::Structure &st, mmdb::Manager *mol) {
+
+   // The atoms of the hierarchy already have correctly padded names (gemmi's padded_name()
+   // does that in copy_to_mmdb()) so take the name of the atom that the connection points to,
+   // rather than padding the connection's own name.  gemmi::AtomAddress carries no element and
+   // the padding rule needs one: the name is left-justified when the element symbol has 2
+   // characters, which is not the same test as the atom being a metal - mmdb::isMetal() is
+   // false for Se, Cl, Br, As, Te, Ge and Xe, and the SE of MSE and SEC is "SE  ".
+   //
+   // The name is returned unpadded if the connection points to an atom that is not in the
+   // model.  Such a link will not resolve, but neither would any other name we could invent.
+   //
+   auto padded_atom_name_from_hierarchy = [] (mmdb::Manager *mol, const gemmi::AtomAddress &partner) {
+
+      std::string name = partner.atom_name;
+      if (! partner.res_id.seqid.num.has_value()) return name;
+      mmdb::Model *model_p = mol->GetModel(1);
+      if (! model_p) return name;
+      mmdb::InsCode ins_code = {};
+      if (partner.res_id.seqid.icode != ' ') ins_code[0] = partner.res_id.seqid.icode;
+      mmdb::Residue *residue_p = model_p->GetResidue(partner.chain_name.c_str(),
+                                                     partner.res_id.seqid.num.value, ins_code);
+      if (residue_p) {
+         int n_atoms = residue_p->GetNumberOfAtoms();
+         for (int iat=0; iat<n_atoms; iat++) {
+            mmdb::Atom *at = residue_p->GetAtom(iat);
+            if (at) {
+               if (! at->isTer()) {
+                  // the alt confs of an atom share a name, so there is no need to match on it
+                  if (coot::util::remove_whitespace(at->GetAtomName()) == name) {
+                     name = at->GetAtomName();
+                     break;
+                  }
+               }
+            }
+         }
+      }
+      return name;
+   };
+
+   auto transfer_links = [add_links_to_models, padded_atom_name_from_hierarchy] (const gemmi::Structure &st,
+                                                                                mmdb::Manager *mol) {
+
+      // 20261220-PE gemmi::copy_to_mmdb() calls gemmi::transfer_links_to_mmdb(), which adds
+      // these same connections as links, but with the atom names unpadded - and nothing trims
+      // the name when the links are read back (util::get_atom() and get_monomer_atom_info()
+      // compare it as it stands), so those links resolve to nothing and the header metal-link
+      // restraints are not made.  So delete them here and add our own.
+      //
+      // 20261220-PE There is a pending change to gemmi to do this padding in
+      // transfer_links_to_mmdb() - it is Coot's code upstream.  When that is in place, this
+      // lambda and add_links_to_models() should be deleted rather than adjusted: gemmi's
+      // version also transfers the reported distance and the ASU/symmetry fields, which this
+      // one does not.  See BACKLOG.md.
+      //
+      for(int imod = 1; imod<=mol->GetNumberOfModels(); imod++)
+         if (mmdb::Model *model_p = mol->GetModel(imod))
+            if (mmdb::LinkContainer *links_p = model_p->GetLinks())
+               links_p->FreeContainer();
 
       std::vector<mmdb::Link> mmdb_links;
       for (const gemmi::Connection &con : st.connections) {
@@ -194,24 +252,7 @@ get_atom_selection(std::string pdb_name,
             //           << " " << con.partner1.str() << " " << con.partner2.str() << std::endl;
             logger.log(log_t::INFO, "gemmi connection:", con.name, con.partner1.str(), con.partner2.str());
          mmdb::Link l;
-         std::string atom_name = con.partner1.atom_name;
-         bool atom_1_is_metal = false;
-         if (atom_name == "ZN") atom_1_is_metal = true;
-         if (atom_name == "MG") atom_1_is_metal = true;
-         if (atom_name == "FE") atom_1_is_metal = true;
-         if (atom_name == "CO") atom_1_is_metal = true;
-         if (atom_name == "NI") atom_1_is_metal = true;
-         int ll = atom_name.length();
-         std::string new_atom_name;
-         if (ll == 1) new_atom_name = std::string(" ") + atom_name + std::string("  ");
-         if (ll == 2) {
-            if (atom_1_is_metal) {
-               new_atom_name = atom_name + std::string("  "); // form for metal
-            } else {
-               new_atom_name = std::string(" ") + atom_name + std::string(" ");
-            }
-         }
-         if (ll == 3) new_atom_name = atom_name + std::string(" ");
+         std::string new_atom_name = padded_atom_name_from_hierarchy(mol, con.partner1);
          strcpy(l.atName1, new_atom_name.c_str());
          l.aloc1[0] = con.partner1.altloc;
          l.aloc1[1] = 0;
@@ -220,24 +261,7 @@ get_atom_selection(std::string pdb_name,
          l.insCode1[0] = con.partner1.res_id.seqid.icode;
          if (con.partner1.res_id.seqid.icode == ' ') l.insCode1[0] = 0;
          l.insCode1[1] = 0;
-         atom_name = con.partner2.atom_name;
-         bool atom_2_is_metal = false;
-         if (atom_name == "ZN") atom_2_is_metal = true;
-         if (atom_name == "MG") atom_2_is_metal = true;
-         if (atom_name == "FE") atom_2_is_metal = true;
-         if (atom_name == "CO") atom_2_is_metal = true;
-         if (atom_name == "NI") atom_2_is_metal = true;
-         ll = atom_name.length();
-         new_atom_name = atom_name;
-         if (ll == 1) new_atom_name = std::string(" ") + atom_name + std::string("  ");
-         if (ll == 2) {
-            if (atom_2_is_metal) {
-               new_atom_name = atom_name + std::string("  "); // form for metal
-            } else {
-               new_atom_name = std::string(" ") + atom_name + std::string(" ");
-            }
-         }
-         if (ll == 3) new_atom_name = atom_name + std::string(" ");
+         new_atom_name = padded_atom_name_from_hierarchy(mol, con.partner2);
          strcpy(l.atName2, new_atom_name.c_str());
          l.aloc2[0] = con.partner2.altloc;
          l.aloc2[1] = 0;
@@ -292,12 +316,20 @@ get_atom_selection(std::string pdb_name,
                               mmdb::Atom *at = residue_p->GetAtom(iat);
                               std::string atom_name = at->GetAtomName();
                               int l = atom_name.length();
-                              std::string new_atom_name;
-                              if (l == 1) new_atom_name = std::string(" ") + atom_name + std::string("  ");
-                              if (l == 2) new_atom_name = atom_name + std::string("  ");
-                              if (l == 3) new_atom_name = atom_name + std::string(" ");
                               if (l == 1 || l == 2 || l == 3) {
-                                 at->SetAtomName(new_atom_name.c_str());
+                                 // the name is left-justified when the element symbol has 2
+                                 // characters, so this needs the element and not a test for
+                                 // the atom being a metal: mmdb::isMetal() is false for the
+                                 // SE of MSE and SEC, which is "SE  ".
+                                 //
+                                 // mmdb right-justifies the element (" C"), and
+                                 // pad_atom_name() wants it as the dictionary has it ("C").
+                                 // It returns an empty string if it can't do the job - when
+                                 // the atom has no element, say - so only use 4 characters.
+                                 std::string element = coot::util::remove_whitespace(at->element);
+                                 std::string new_atom_name = coot::pad_atom_name(atom_name, element);
+                                 if (new_atom_name.length() == 4)
+                                    at->SetAtomName(new_atom_name.c_str());
                               }
                            }
                         }

@@ -16,33 +16,18 @@
 
 """Talk to a running Coot from another process, over its JSON-RPC socket.
 
-The agent runs as a separate process (so its slow model calls never block
-Coot's GUI), but its tool calls must reach the live Coot.  Coot already
-serves a length-prefixed JSON-RPC socket on localhost (see ``src/json-rpc.cc``,
-started via ``make_socket_listener_maybe``); this client speaks that wire
-format and runs a ``python.exec`` there.  Because the server processes the
-request on Coot's GTK idle function, the executed code runs on the main
-thread - exactly where the Coot API is safe to call.
+Runs a ``python.exec`` on Coot's length-prefixed JSON-RPC socket
+(``src/json-rpc.cc``).  The server processes the request on Coot's GTK idle
+function, so the executed code runs on the main thread.
 
 The frame format is a 4-byte big-endian length prefix followed by the JSON
 payload, in both directions.
 
-Coot's listener (``coot_socket_listener_idle_func`` in ``src/json-rpc.cc``)
-tracks a single global client connection and only ``accept()``s a new one
-once the previous one has disconnected. Other consumers of the same socket -
-notably the "AI" tab's ``mcp/coot_mcp_socket_bridge.py``, which opens a fresh
-connection per tool call and closes it straight after - rely on that slot
-being free between requests. So :meth:`CootSocketClient.exec_python` opens a
-new connection for *each* call and closes it once the response has been
-read, rather than holding one open for the client's lifetime: a long-lived
-connection would permanently occupy Coot's one connection slot and starve
-every other client (the AI tab included) for as long as this process runs.
-
-:func:`make_socket_executor` adapts the client into the ``execute`` callback
-that :func:`coot_commands.agent.run_agent` expects: it runs a command by
-calling :func:`coot_commands.tools.execute_tool` *inside* Coot, so the same
-registry and argument handling apply whether a command runs in-process or
-over the socket.
+Coot's listener tracks a single global client connection and only
+``accept()``s a new one once the previous one has disconnected. So
+:meth:`CootSocketClient.exec_python` opens a new connection for *each* call
+and closes it once the response has been read: a long-lived connection would
+starve every other client (the AI tab included).
 """
 
 from __future__ import annotations
@@ -55,8 +40,7 @@ import time
 from typing import Any, Dict, Optional
 
 DEFAULT_HOST = "127.0.0.1"
-# Coot's default remote-control port (graphics_info_t::remote_control_port_number;
-# vte.cc falls back to 9090 when it is unset).
+# Coot's default remote-control port (vte.cc falls back to 9090 when it is unset).
 DEFAULT_PORT = 9090
 
 
@@ -65,12 +49,7 @@ class CootSocketError(RuntimeError):
 
 
 class CootSocketClient:
-    """A client for Coot's length-prefixed JSON-RPC socket.
-
-    Each :meth:`exec_python` call opens its own connection and closes it
-    before returning - see the module docstring for why a long-lived,
-    reused connection is not safe here.
-    """
+    """A client for Coot's length-prefixed JSON-RPC socket."""
 
     def __init__(self, host: str = DEFAULT_HOST, port: Optional[int] = None,
                  timeout: float = 30.0) -> None:
@@ -85,8 +64,7 @@ class CootSocketClient:
         can't fail us.
 
         Coot brings the listener up and spawns this process at nearly the same
-        moment, so the first connect can land a hair too early. We retry for
-        ~*retries* x *delay* seconds before giving up with the last error.
+        moment, so the first connect can land a hair too early.
         """
         last_error: Optional[OSError] = None
         for attempt in range(max(1, retries)):
@@ -104,15 +82,12 @@ class CootSocketClient:
     def connect(self, retries: int = 15, delay: float = 0.2) -> None:
         """Probe that Coot is reachable, without holding a connection open.
 
-        Raises :class:`CootSocketError` if Coot cannot be reached. Kept as a
-        readiness check for callers (e.g. the GUI's startup status probe);
-        it does not affect :meth:`exec_python`, which always connects fresh.
+        Raises :class:`CootSocketError` if Coot cannot be reached.
         """
         self._connect(retries=retries, delay=delay).close()
 
     def close(self) -> None:
-        """No-op: kept for backwards compatibility - there is no connection
-        held between calls to close."""
+        """No-op: kept for backwards compatibility."""
 
     @staticmethod
     def _send_frame(sock: socket.socket, payload: bytes) -> None:
@@ -137,11 +112,8 @@ class CootSocketClient:
     def exec_python(self, code: str) -> str:
         """Evaluate *code* (a single expression) in Coot; return its value string.
 
-        Opens a fresh connection for this call and closes it before returning,
-        so it never occupies Coot's single connection slot for longer than one
-        request/response. Raises :class:`CootSocketError` on a transport
-        failure (including a timeout waiting for the response) or if the
-        server reports an error.
+        Raises :class:`CootSocketError` on a transport failure (including a
+        timeout waiting for the response) or if the server reports an error.
         """
         request_id = self._next_id
         self._next_id += 1
@@ -172,9 +144,8 @@ class CootSocketClient:
 def make_socket_executor(client: CootSocketClient):
     """Return an ``execute(name, args)`` that runs a command inside Coot.
 
-    The command runs via :func:`coot_commands.tools.execute_tool` on the Coot
-    side, as a single ``__import__`` expression so no separate import statement
-    is needed, mirroring how the Command tab evaluates its Python.
+    The command runs as a single ``__import__`` expression so no separate
+    import statement is needed.
     """
     def execute(name: str, args: Dict[str, Any]) -> str:
         args_json = json.dumps(args)

@@ -1,4 +1,5 @@
 
+#include "coot-utils/reduce.hh"
 #include <iostream>
 #include <iomanip>
 #include <string>
@@ -4822,7 +4823,7 @@ int test_add_hydrogen_atoms(molecules_container_t &mc) {
    int imol = mc.read_pdb(reference_data("moorhen-tutorial-structure-number-1.pdb"));
    int n_atoms_0 = mc.get_number_of_atoms(imol);
    auto mesh_0 = mc.get_bonds_mesh(imol, mode, true, 0.1, 1.0, 1);
-   mc.add_hydrogen_atoms(imol);
+   int result = mc.add_hydrogen_atoms(imol);
    auto mesh_1 = mc.get_bonds_mesh(imol, mode, true, 0.1, 1.0, 1);
    int n_atoms_1 = mc.get_number_of_atoms(imol);
    mc.delete_hydrogen_atoms(imol);
@@ -4842,6 +4843,109 @@ int test_add_hydrogen_atoms(molecules_container_t &mc) {
             status = 1;
       }
    }
+
+   if (result != 1) status = 0; // 2 means that something was left without hydrogens
+
+   return status;
+}
+
+// The flips move heavy atoms, which neither the atom count nor the return value of
+// add_hydrogen_atoms() notices.  These three are chosen because the arrangement as deposited is
+// wrong for a reason that can be stated without reference to the dot score:
+//
+//   Gln A246  the amide N is 3.12 A from the NZ of Lys A250 - two donors - while the amide O is
+//             4.45 A away, too far to accept anything.  Flipped, the lysine's ammonium has an
+//             acceptor at 3.12 A.
+//   Asn A272  the amide O is 3.41 A from the OD1 of Asp A270: an acceptor against an acceptor.
+//             Flipped, the amide N-H donates to that carboxylate at 3.36 A - which is the
+//             hydrogen bond that test_moorhen_h_bonds() finds.
+//   His A125  ND1 is 2.58 A from the CD2 of Leu A143 with nothing to hydrogen bond to.  With the
+//             ring flipped, ND1 accepts from the backbone N-H of Asp A127 (N...N 2.90 A,
+//             H...N 2.08 A) and NE2 donates to the O of Ala A144 at 2.91 A.
+//
+// A flip is a rotation of 180 degrees about the axis through the two atoms before the pair, not
+// an exchange of their positions, so each atom lands 0.1 to 0.15 A from where its partner was
+// rather than exactly on it.
+//
+int test_amide_and_his_ring_flips(molecules_container_t &mc) {
+
+   starting_test(__FUNCTION__);
+   int status = 0;
+
+   class flip_t {
+   public:
+      flip_t(int res_no_in, const std::string &name_1_in, const std::string &name_2_in) :
+         res_no(res_no_in), name_1(name_1_in), name_2(name_2_in) {}
+      int res_no;
+      std::string name_1;
+      std::string name_2;
+      coot::Cartesian pos_1_pre;
+      coot::Cartesian pos_2_pre;
+   };
+
+   int imol = mc.read_pdb(reference_data("moorhen-tutorial-structure-number-1.pdb"));
+
+   std::vector<flip_t> flips = { flip_t(246, " OE1", " NE2"),
+                                 flip_t(272, " OD1", " ND2"),
+                                 flip_t(125, " ND1", " CD2") };
+
+   auto position = [&mc, imol] (int res_no, const std::string &atom_name) {
+                      coot::atom_spec_t spec("A", res_no, "", atom_name, "");
+                      mmdb::Atom *at_p = mc.get_atom(imol, spec);
+                      if (at_p) return atom_to_cartesian(at_p);
+                      return coot::Cartesian(-999.9, -999.9, -999.9);
+                   };
+
+   auto distance = [] (const coot::Cartesian &p_1, const coot::Cartesian &p_2) {
+                      return std::sqrt(coot::Cartesian::lengthsq(p_1, p_2));
+                   };
+
+   for (unsigned int i=0; i<flips.size(); i++) {
+      flips[i].pos_1_pre = position(flips[i].res_no, flips[i].name_1);
+      flips[i].pos_2_pre = position(flips[i].res_no, flips[i].name_2);
+   }
+
+   int result = mc.add_hydrogen_atoms(imol);
+
+   unsigned int n_flipped = 0;
+   std::vector<coot::Cartesian> pos_post;
+   for (unsigned int i=0; i<flips.size(); i++) {
+      coot::Cartesian pos_1 = position(flips[i].res_no, flips[i].name_1);
+      coot::Cartesian pos_2 = position(flips[i].res_no, flips[i].name_2);
+      pos_post.push_back(pos_1);
+      pos_post.push_back(pos_2);
+      double d_1 = distance(pos_1, flips[i].pos_2_pre);
+      double d_2 = distance(pos_2, flips[i].pos_1_pre);
+      std::cout << "debug:: test_amide_and_his_ring_flips(): " << flips[i].res_no
+                << " " << flips[i].name_1 << " is now " << d_1 << " A from where "
+                << flips[i].name_2 << " was, and " << flips[i].name_2 << " is "
+                << d_2 << " A from where " << flips[i].name_1 << " was" << std::endl;
+      if (d_1 < 0.3)
+         if (d_2 < 0.3)
+            n_flipped++;
+   }
+
+   // The hydrogens are stripped and placed again, so each flip is decided a second time from the
+   // same heavy atoms - which are now in the flipped arrangement - and has to reach the same
+   // answer.  A flip that is not stable here is one that would move the model every time that
+   // hydrogens were added.
+   mc.delete_hydrogen_atoms(imol);
+   mc.add_hydrogen_atoms(imol);
+
+   unsigned int n_stable = 0;
+   for (unsigned int i=0; i<flips.size(); i++) {
+      if (distance(position(flips[i].res_no, flips[i].name_1), pos_post[2*i])   < 0.01) n_stable++;
+      if (distance(position(flips[i].res_no, flips[i].name_2), pos_post[2*i+1]) < 0.01) n_stable++;
+   }
+
+   std::cout << "debug:: test_amide_and_his_ring_flips(): " << n_flipped << " of " << flips.size()
+             << " flipped, " << n_stable << " of " << 2*flips.size()
+             << " atoms unmoved by a second pass" << std::endl;
+
+   if (n_flipped == flips.size())
+      if (n_stable == 2 * flips.size())
+         if (result == 1)
+            status = 1;
 
    return status;
 }
@@ -5463,12 +5567,31 @@ int test_moorhen_h_bonds(molecules_container_t &mc) {
                 << std::endl;
    }
 
-   // test one.
-   if (h_bonds.size() == 3) {
-      if (h_bonds[2].acceptor.name == " OD1")
-         if (h_bonds[2].donor.name == " N  ")
+   // Look the bonds up rather than index them: the number of them, and so the
+   // index of any one of them, changes when reduce makes a different (better)
+   // choice elsewhere - adding the amide flip gained the Asn 272 ND2 -> Asp 270
+   // OD1 bond, which took the count from 3 to 4.
+   auto have_h_bond = [&h_bonds] (int donor_res_no, const std::string &donor_name,
+                                  int acceptor_res_no, const std::string &acceptor_name) {
+      for (unsigned int i=0; i<h_bonds.size(); i++)
+         if (h_bonds[i].donor.res_no == donor_res_no)
+            if (h_bonds[i].donor.name == donor_name)
+               if (h_bonds[i].acceptor.res_no == acceptor_res_no)
+                  if (h_bonds[i].acceptor.name == acceptor_name)
+                     return true;
+      return false;
+   };
+
+   if (have_h_bond(272, " N  ", 270, " OD1"))
+      if (have_h_bond(273, " N  ", 270, " O  "))
+         if (have_h_bond(274, " N  ", 270, " O  "))
             status = 1;
-   }
+
+   if (status == 0)
+      std::cout << "FAIL:: test_moorhen_h_bonds(): a known H-bond of " << cid_str
+                << " was missing from the " << h_bonds.size() << " that were found"
+                << std::endl;
+
    return status;
 }
 
@@ -8622,6 +8745,233 @@ int test_fixed_atoms_during_refinement(molecules_container_t &mc) {
    return status;
 }
 
+// the atoms of one model of a multi-model molecule, in traversal order. Every model of an
+// interpolation holds the same atoms in the same order, so two models can be compared by index.
+std::vector<mmdb::Atom *>
+atoms_of_model(mmdb::Manager *mol, int imod) {
+
+   std::vector<mmdb::Atom *> v;
+   if (! mol) return v;
+   mmdb::Model *model_p = mol->GetModel(imod);
+   if (! model_p) return v;
+   for (int ic=0; ic<model_p->GetNumberOfChains(); ic++) {
+      mmdb::Chain *chain_p = model_p->GetChain(ic);
+      for (int ir=0; ir<chain_p->GetNumberOfResidues(); ir++) {
+         mmdb::Residue *residue_p = chain_p->GetResidue(ir);
+         if (residue_p) {
+            for (int ia=0; ia<residue_p->GetNumberOfAtoms(); ia++) {
+               mmdb::Atom *at = residue_p->GetAtom(ia);
+               if (at && ! at->isTer()) v.push_back(at);
+            }
+         }
+      }
+   }
+   return v;
+}
+
+// Interpolation plumbing, and the water exclusion.  tutorial-modern-with-waters.pdb has its
+// waters in chain D numbered 1-104 while the protein is in chains A and B, so matching the
+// file against itself puts every water in correspondence with itself unless they are
+// excluded - and in the two-conformation case the water of a given number in one model has
+// nothing to do with the water of that number in the other.
+int test_interpolate_conformations(molecules_container_t &mc) {
+
+   starting_test(__FUNCTION__);
+   int status = 0;
+
+   int imol = mc.read_pdb(reference_data("tutorial-modern-with-waters.pdb"));
+
+   if (mc.is_valid_model_molecule(imol)) {
+
+      unsigned int n_water_atoms = 0, n_other_atoms = 0;
+      std::vector<mmdb::Atom *> atoms = atoms_of_model(mc.get_mol(imol), 1);
+      for (unsigned int i=0; i<atoms.size(); i++) {
+         std::string rn(atoms[i]->GetResName());
+         if (rn == "HOH" || rn == "WAT" || rn == "DOD") n_water_atoms++; else n_other_atoms++;
+      }
+
+      int imol_new = mc.interpolate_conformations(imol, imol, 5, false);
+      std::cout << "debug:: test_interpolate_conformations(): input has " << n_other_atoms
+                << " non-water atoms and " << n_water_atoms << " water atoms, new molecule "
+                << imol_new << std::endl;
+
+      if (mc.is_valid_model_molecule(imol_new)) {
+         mmdb::Manager *mol_new = mc.get_mol(imol_new);
+         std::vector<mmdb::Atom *> frame_1 = atoms_of_model(mol_new, 1);
+         std::vector<mmdb::Atom *> frame_5 = atoms_of_model(mol_new, 5);
+
+         unsigned int n_water_out = 0;
+         for (unsigned int i=0; i<frame_1.size(); i++) {
+            std::string rn(frame_1[i]->GetResName());
+            if (rn == "HOH" || rn == "WAT" || rn == "DOD") n_water_out++;
+         }
+
+         // interpolating a molecule with itself: every frame is the input
+         double max_d = 0.0;
+         for (unsigned int i=0; i<frame_1.size() && i<frame_5.size(); i++) {
+            clipper::Coord_orth p_1(frame_1[i]->x, frame_1[i]->y, frame_1[i]->z);
+            clipper::Coord_orth p_5(frame_5[i]->x, frame_5[i]->y, frame_5[i]->z);
+            double d = std::sqrt((p_5 - p_1).lengthsq());
+            if (d > max_d) max_d = d;
+         }
+
+         std::cout << "debug:: test_interpolate_conformations(): " << mol_new->GetNumberOfModels()
+                   << " models, " << frame_1.size() << " atoms per frame, " << n_water_out
+                   << " of them waters, max frame-to-frame displacement " << max_d << std::endl;
+
+         if (n_water_atoms > 0)                              // the fixture really has waters
+            if (mol_new->GetNumberOfModels() == 5)
+               if (frame_1.size() == n_other_atoms)          // the protein, all of it
+                  if (n_water_out == 0)                      // and none of the waters
+                     if (max_d < 1e-9)
+                        status = 1;
+         mc.close_molecule(imol_new);
+      }
+
+      // the things that cannot be done
+      if (mc.interpolate_conformations(imol, -1, 5, false) != -1) status = 0;  // no such molecule
+      if (mc.interpolate_conformations(imol, imol, 1, false) != -1) status = 0; // a frame is not a path
+   }
+
+   mc.close_molecule(imol);
+   return status;
+}
+
+// Fitting on a rigid domain rather than on everything.  Diferric lactoferrin (1LFG) closed
+// against apolactoferrin (1LFH) open: a global fit seats both lobes halfway and credits each
+// with a share of a motion that only one of them makes, so the domain fit must give a LARGER
+// rmsd than the global fit.  That it is larger is the point, not a regression.
+int test_interpolate_conformations_on_domain(molecules_container_t &mc) {
+
+   starting_test(__FUNCTION__);
+   int status = 0;
+
+   int imol_1 = mc.read_pdb(reference_data("pdb1lfg.ent"));
+   int imol_2 = mc.read_pdb(reference_data("pdb1lfh.ent"));
+
+   if (mc.is_valid_model_molecule(imol_1)) {
+      if (mc.is_valid_model_molecule(imol_2)) {
+
+         int imol_global = mc.interpolate_conformations(imol_1, imol_2, 7, true);
+         int imol_domain = mc.interpolate_conformations_on_domain(imol_1, imol_2, 7, 1.5, 0);
+
+         auto rms_end_to_end = [&mc] (int imol) {
+            std::vector<mmdb::Atom *> frame_1 = atoms_of_model(mc.get_mol(imol), 1);
+            std::vector<mmdb::Atom *> frame_n = atoms_of_model(mc.get_mol(imol), 7);
+            if (frame_1.empty() || frame_1.size() != frame_n.size()) return -1.0;
+            double sum = 0.0;
+            for (unsigned int i=0; i<frame_1.size(); i++) {
+               clipper::Coord_orth p_1(frame_1[i]->x, frame_1[i]->y, frame_1[i]->z);
+               clipper::Coord_orth p_n(frame_n[i]->x, frame_n[i]->y, frame_n[i]->z);
+               sum += (p_n - p_1).lengthsq();
+            }
+            return std::sqrt(sum/static_cast<double>(frame_1.size()));
+         };
+
+         if (mc.is_valid_model_molecule(imol_global)) {
+            if (mc.is_valid_model_molecule(imol_domain)) {
+
+               double rms_global = rms_end_to_end(imol_global);
+               double rms_domain = rms_end_to_end(imol_domain);
+               unsigned int n_atoms_global = atoms_of_model(mc.get_mol(imol_global), 1).size();
+               unsigned int n_atoms_domain = atoms_of_model(mc.get_mol(imol_domain), 1).size();
+
+               std::cout << "debug:: test_interpolate_conformations_on_domain(): rms global fit "
+                         << rms_global << ", domain fit " << rms_domain << ", atoms per frame "
+                         << n_atoms_global << " and " << n_atoms_domain << std::endl;
+
+               if (mc.get_mol(imol_domain)->GetNumberOfModels() == 7)
+                  if (n_atoms_domain == n_atoms_global)   // the same atoms, differently fitted
+                     if (rms_domain > rms_global)
+                        status = 1;
+            }
+            mc.close_molecule(imol_global);
+         }
+         if (mc.is_valid_model_molecule(imol_domain)) mc.close_molecule(imol_domain);
+
+         // a domain index that does not exist must be refused, not crash
+         if (mc.interpolate_conformations_on_domain(imol_1, imol_2, 7, 1.5, 99) != -1) status = 0;
+      }
+   }
+
+   mc.close_molecule(imol_1);
+   mc.close_molecule(imol_2);
+   return status;
+}
+
+int test_interdomain_rotation_analysis(molecules_container_t &mc) {
+
+   starting_test(__FUNCTION__);
+   int status = 0;
+
+   int imol_1 = mc.read_pdb(reference_data("pdb1lfg.ent"));
+   int imol_2 = mc.read_pdb(reference_data("pdb1lfh.ent"));
+
+   if (mc.is_valid_model_molecule(imol_1)) {
+      if (mc.is_valid_model_molecule(imol_2)) {
+
+         coot::validation_information_t vi = mc.interdomain_rotation_analysis(imol_1, imol_2);
+
+         // the mean percentage over a range of residue numbers, and the value at one residue
+         auto mean_over = [&vi] (int res_no_start, int res_no_end) {
+            double sum = 0.0;
+            unsigned int n = 0;
+            for (const auto &chain : vi.cviv) {
+               for (const auto &res : chain.rviv) {
+                  if (res.residue_spec.res_no >= res_no_start && res.residue_spec.res_no <= res_no_end) {
+                     sum += res.function_value;
+                     n++;
+                  }
+               }
+            }
+            if (n == 0) return -999.0;
+            return sum / static_cast<double>(n);
+         };
+         auto value_at = [&vi] (int res_no) {
+            for (const auto &chain : vi.cviv)
+               for (const auto &res : chain.rviv)
+                  if (res.residue_spec.res_no == res_no)
+                     return res.function_value;
+            return -999.0;
+         };
+
+         unsigned int n_residues = 0;
+         for (const auto &chain : vi.cviv) n_residues += chain.rviv.size();
+
+         // The C lobe is the reference here, so it is at 0%. The second lobe of the N lobe
+         // (residues 92-250) has made the whole 55 degree cleft closure, so it is at 100%.
+         // The hinge is at Thr90 and His91, which are therefore about half way.
+         double mean_c_lobe = mean_over(350, 690);
+         double mean_n_2    = mean_over(100, 240);
+         double at_90       = value_at(90);
+
+         std::cout << "debug:: test_interdomain_rotation_analysis(): " << n_residues << " residues in "
+                   << vi.cviv.size() << " chain(s), C lobe mean " << mean_c_lobe << "%, N lobe mean "
+                   << mean_n_2 << "%, residue 90 " << at_90 << "%" << std::endl;
+
+         if (! vi.empty())
+            if (vi.cviv.size() == 1)
+               if (n_residues == 691)
+                  if (std::fabs(mean_c_lobe) < 5.0)
+                     if (std::fabs(mean_n_2 - 100.0) < 5.0)
+                        if (at_90 > 40.0 && at_90 < 80.0)
+                           status = 1;
+
+         // one conformation has no interdomain motion, and there is nothing to report
+         coot::validation_information_t vi_same = mc.interdomain_rotation_analysis(imol_1, imol_1);
+         if (! vi_same.empty()) status = 0;
+      }
+   }
+
+   // not a molecule
+   coot::validation_information_t vi_bad = mc.interdomain_rotation_analysis(imol_1, -1);
+   if (! vi_bad.empty()) status = 0;
+
+   mc.close_molecule(imol_1);
+   mc.close_molecule(imol_2);
+   return status;
+}
+
 int test_template(molecules_container_t &mc) {
 
    starting_test(__FUNCTION__);
@@ -8889,6 +9239,7 @@ int main(int argc, char **argv) {
          status += run_test(test_non_drawn_atoms, "non-drawn atoms", mc);
          status += run_test(test_symmetry, "symmetry", mc);
          status += run_test(test_add_hydrogen_atoms, "add hydrogen atoms", mc);
+         status += run_test(test_amide_and_his_ring_flips, "amide and His ring flips", mc);
          status += run_test(test_set_rotamer, "set rotamer ", mc);
          status += run_test(test_alt_conf_and_rotamer_v2, "alt-conf and rotamer v2 ", mc);
          status += run_test(test_moorhen_h_bonds, "moorhen H-bonds ", mc);
@@ -8925,6 +9276,9 @@ int main(int argc, char **argv) {
          status += run_test(test_n_map_sections, "N map sections ", mc);
          status += run_test(test_ligand_contact_dots,   "ligand contact dots",      mc);
          status += run_test(test_mutate_base,           "mutate base",              mc);
+         status += run_test(test_interpolate_conformations, "interpolate conformations", mc);
+         status += run_test(test_interpolate_conformations_on_domain, "interpolate on a domain", mc);
+   status += run_test(test_interdomain_rotation_analysis, "interdomain rotation analysis", mc);
 
 #ifdef MAKE_ENHANCED_LIGAND_TOOLS
          status += run_test(test_pdbe_dictionary_depiction, "pdbe dictionary depiction", mc);

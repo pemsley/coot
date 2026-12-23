@@ -357,6 +357,12 @@ PyObject *goto_next_atom_maybe_py(const char *chain_id, int resno, const char *i
 //! @return a list [chain_id, res_no, ins_code, atom_name] for the previous atom,
 //!         or False if the go-to-atom molecule is not valid or no atom was found
 PyObject *goto_prev_atom_maybe_py(const char *chain_id, int resno, const char *ins_code, const char *atom_name);
+
+//! \brief centre on the next residue, as the space bar does
+int goto_next_atom_maybe_new();
+
+//! \brief centre on the previous residue, as shift-space does
+int goto_previous_atom_maybe_new();
 #endif
 
 //! \brief centre the view on the given atom

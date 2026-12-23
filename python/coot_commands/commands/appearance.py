@@ -16,19 +16,7 @@
 
 """Shader and appearance controls: lighting, shadows, depth, materials.
 
-These commands change how the scene is *drawn* rather than what is in it -
-the knobs that turn a functional view into a publication figure: fancy
-lighting, screen-space ambient occlusion (SSAO), shadows, depth-of-field
-blur, fog, silhouette outlines, background colour and per-model material
-(specular/shininess).  They are ordinary ``@command`` handlers, so they
-work from the Command and Assistant tabs; they are also the tool surface
-the *figure agent* (:mod:`coot_commands.figure`) iterates over while it
-tunes a rendering to look beautiful.
-
-Each setter maps to a single Coot API call and redraws.  Where the API
-takes a raw float/int, we accept the same and validate it; ranges quoted in
-the ``notes`` are the useful ones a human (or the figure agent) should stay
-within, not hard limits.
+Ranges quoted in the ``notes`` are the useful ones, not hard limits.
 """
 
 from __future__ import annotations
@@ -37,7 +25,7 @@ from typing import Optional
 
 from coot_commands.registry import command
 from coot_commands.types import (as_int, as_float, resolve_model, resolve_colour,
-                                 ArgType, ACTIVE_MODEL_NOTE)
+                                 ArgType, ACTIVE_MODEL_NOTE, CommandError)
 
 try:
     import coot
@@ -45,11 +33,7 @@ except ImportError:
     coot = None
 
 
-CATEGORY = "Appearance"
-
-# "set X on" / "set X off" -> a 0/1 state.  Mirrors settings.py's _TO/_GET
-# fragments; kept local so appearance commands read on their own.
-_STATE = r"(?P<state>on|off|enabled?|disabled?|true|false|1|0)"
+CATEGORY = "Rendering"
 
 
 def _on(state: Optional[str]) -> int:
@@ -59,8 +43,13 @@ def _on(state: Optional[str]) -> int:
     return 0 if state.lower() in ("off", "disable", "disabled", "false", "0") else 1
 
 
+def _at_least(v, low: float, what: str, strict: bool = False):
+    if v < low or (strict and v == low):
+        raise CommandError(f"{what} must be {'above' if strict else 'at least'} {low:g}, got {v:g}")
+    return v
+
+
 def _draw() -> None:
-    """Redraw the graphics if the API is present (a no-op otherwise)."""
     if coot is not None:
         coot.graphics_draw()
 
@@ -69,7 +58,7 @@ def _call(name: str, *args) -> None:
     """Call a Coot API function by name if the build exposes it, then redraw.
 
     Looked up by name so a Coot that predates one of these setters degrades to
-    a no-op with a clear message rather than crashing the agent loop.
+    a no-op rather than crashing.
     """
     if coot is None:
         return
@@ -79,14 +68,11 @@ def _call(name: str, *args) -> None:
     _draw()
 
 
-# ---------------------------------------------------------------------------
-#   Fancy lighting (the master switch for the modern shader path)
-# ---------------------------------------------------------------------------
-
-@command(r"(?:set )?fancy lighting " + _STATE,
+@command(template="[set] fancy lighting {state=on|off}",
          examples=["set fancy lighting on", "fancy lighting off"],
          category=CATEGORY,
          arg_types={"state": ("on", "off")},
+         synonyms={"on": ["enabled", "true", "1"], "off": ["disabled", "false", "0"]},
          notes="Turns on Coot's modern per-fragment lighting shader. Most of "
                "the other appearance controls (shadows, ambient occlusion, "
                "specular highlights) only take visible effect with fancy "
@@ -94,18 +80,17 @@ def _call(name: str, *args) -> None:
 def set_fancy_lighting(state: Optional[str] = None) -> str:
     """Enable or disable the fancy (per-fragment) lighting shader."""
     on = _on(state)
+    if on:
+        _call("set_use_simple_lines_for_model_molecules", 0)
     _call("set_use_fancy_lighting", on)
     return f"Fancy lighting {'on' if on else 'off'}"
 
 
-# ---------------------------------------------------------------------------
-#   Fog / depth cueing
-# ---------------------------------------------------------------------------
-
-@command(r"(?:set )?fog " + _STATE,
+@command(template="[set] fog {state=on|off}",
          examples=["set fog on", "fog off"],
          category=CATEGORY,
          arg_types={"state": ("on", "off")},
+         synonyms={"on": ["enabled", "true", "1"], "off": ["disabled", "false", "0"]},
          notes="Depth-cueing fog: fades distant atoms into the background so "
                "the eye reads depth. Good for thick views; can wash out a thin "
                "one.")
@@ -116,31 +101,27 @@ def set_fog(state: Optional[str] = None) -> str:
     return f"Fog {'on' if on else 'off'}"
 
 
-# ---------------------------------------------------------------------------
-#   Silhouette outline
-# ---------------------------------------------------------------------------
-
-@command(r"(?:set )?outlines? " + _STATE,
-         examples=["set outline on", "outlines off"],
+@command(template="[set] outline {state=on|off}",
+         examples=["set outline on", "outline off"],
          category=CATEGORY,
          arg_types={"state": ("on", "off")},
+         synonyms={"outline": ["outlines"], "on": ["enabled", "true", "1"], "off": ["disabled", "false", "0"]},
          notes="Draws a dark silhouette outline around objects, for a "
                "molecular-illustration / cartoon look.")
 def set_outline(state: Optional[str] = None) -> str:
     """Turn the silhouette outline effect on or off."""
     on = _on(state)
+    if on:
+        _call("set_use_depth_blur", 0)
     _call("set_use_outline", on)
     return f"Outline {'on' if on else 'off'}"
 
 
-# ---------------------------------------------------------------------------
-#   Ambient occlusion (SSAO)
-# ---------------------------------------------------------------------------
-
-@command(r"(?:set )?(?:ambient occlusion|ssao|ao) " + _STATE,
-         examples=["set ambient occlusion on", "ssao off"],
+@command(template="[set] ambient occlusion {state=on|off}",
+         examples=["set ambient occlusion on", "ambient occlusion off"],
          category=CATEGORY,
          arg_types={"state": ("on", "off")},
+         synonyms={"ambient occlusion": ["ssao", "ao"], "on": ["enabled", "true", "1"], "off": ["disabled", "false", "0"]},
          notes="Screen-space ambient occlusion: darkens crevices and contact "
                "regions, giving strong shape and depth. One of the biggest "
                "wins for a figure.")
@@ -151,33 +132,41 @@ def set_ambient_occlusion(state: Optional[str] = None) -> str:
     return f"Ambient occlusion {'on' if on else 'off'}"
 
 
-@command(r"set (?:ambient occlusion|ssao|ao) strength(?: to| =)? (?P<value>[\d.]+)",
-         examples=["set ambient occlusion strength to 0.6", "set ao strength 0.8"],
+@command(template="set ambient occlusion strength [to] {value}",
+         examples=["set ambient occlusion strength to 0.6", "set ambient occlusion strength 0.8"],
          category=CATEGORY,
+         arg_types={"value": ArgType.NUMBER},
+         synonyms={"ambient occlusion": ["ssao", "ao"]},
          notes="How dark the ambient-occlusion shading gets. ~0.4-0.9 reads "
                "well; above ~1.2 looks sooty.")
 def set_ambient_occlusion_strength(value: str) -> str:
     """Set the ambient-occlusion (SSAO) strength."""
     v = as_float(value, "ambient occlusion strength")
+    _at_least(v, 0, "ambient occlusion strength")
     _call("set_ssao_strength", v)
     return f"Ambient occlusion strength {v:g}"
 
 
-@command(r"set (?:ambient occlusion|ssao|ao) radius(?: to| =)? (?P<value>[\d.]+)",
-         examples=["set ambient occlusion radius to 0.5", "set ao radius 1.0"],
+@command(template="set ambient occlusion radius [to] {value}",
+         examples=["set ambient occlusion radius to 0.5", "set ambient occlusion radius 1.0"],
          category=CATEGORY,
+         arg_types={"value": ArgType.NUMBER},
+         synonyms={"ambient occlusion": ["ssao", "ao"]},
          notes="The radius (in world units) over which ambient occlusion is "
                "sampled. Larger radii shade broader hollows.")
 def set_ambient_occlusion_radius(value: str) -> str:
     """Set the ambient-occlusion (SSAO) sampling radius."""
     v = as_float(value, "ambient occlusion radius")
+    _at_least(v, 0, "ambient occlusion radius", True)
     _call("set_ssao_radius", v)
     return f"Ambient occlusion radius {v:g}"
 
 
-@command(r"set (?:ambient occlusion|ssao|ao) bias(?: to| =)? (?P<value>[\d.]+)",
+@command(template="set ambient occlusion bias [to] {value}",
          examples=["set ambient occlusion bias to 0.05"],
          category=CATEGORY,
+         arg_types={"value": ArgType.NUMBER},
+         synonyms={"ambient occlusion": ["ssao", "ao"]},
          notes="Bias that suppresses self-occlusion speckling; small values "
                "(~0.02-0.1). Raise it if flat surfaces look noisy.")
 def set_ambient_occlusion_bias(value: str) -> str:
@@ -187,101 +176,113 @@ def set_ambient_occlusion_bias(value: str) -> str:
     return f"Ambient occlusion bias {v:g}"
 
 
-@command(r"set (?:ambient occlusion|ssao|ao) samples(?: to| =)? (?P<value>\d+)",
+@command(template="set ambient occlusion samples [to] {value}",
          examples=["set ambient occlusion samples to 64"],
          category=CATEGORY,
+         arg_types={"value": ArgType.NUMBER},
+         synonyms={"ambient occlusion": ["ssao", "ao"]},
          notes="Number of SSAO kernel samples: higher is smoother but slower "
                "(typical 32-64).")
 def set_ambient_occlusion_samples(value: str) -> str:
     """Set the number of ambient-occlusion kernel samples."""
     v = as_int(value, "ambient occlusion samples")
+    _at_least(v, 1, "ambient occlusion samples")
     _call("set_ssao_kernel_n_samples", v)
     return f"Ambient occlusion samples {v}"
 
 
-@command(r"set (?:ambient occlusion|ssao|ao) blur(?: to| =)? (?P<value>\d+)",
+@command(template="set ambient occlusion blur [to] {value}",
          examples=["set ambient occlusion blur to 2"],
          category=CATEGORY,
+         arg_types={"value": ArgType.NUMBER},
+         synonyms={"ambient occlusion": ["ssao", "ao"]},
          notes="Blur kernel size applied to the SSAO buffer to hide sampling "
                "noise (typical 1-4).")
 def set_ambient_occlusion_blur(value: str) -> str:
     """Set the ambient-occlusion blur size."""
     v = as_int(value, "ambient occlusion blur")
+    _at_least(v, 0, "ambient occlusion blur")
     _call("set_ssao_blur_size", v)
     return f"Ambient occlusion blur {v}"
 
 
-# ---------------------------------------------------------------------------
-#   Shadows
-# ---------------------------------------------------------------------------
-
-@command(r"set shadow strength(?: to| =)? (?P<value>[\d.]+)",
+@command(template="set shadow strength [to] {value}",
          examples=["set shadow strength to 0.5"],
          category=CATEGORY,
+         arg_types={"value": ArgType.NUMBER},
          notes="How dark cast shadows are (0 = none, ~0.4-0.7 is a natural "
                "figure look, 1 = very dark).")
 def set_shadow_strength(value: str) -> str:
     """Set the cast-shadow strength."""
     v = as_float(value, "shadow strength")
+    _at_least(v, 0, "shadow strength")
     _call("set_shadow_strength", v)
     return f"Shadow strength {v:g}"
 
 
-@command(r"set shadow softness(?: to| =)? (?P<value>\d+)",
+@command(template="set shadow softness [to] {value}",
          examples=["set shadow softness to 2"],
          category=CATEGORY,
+         arg_types={"value": ArgType.NUMBER},
          notes="Softness of shadow edges (typical 1-3): higher is softer, "
                "more diffuse shadows.")
 def set_shadow_softness(value: str) -> str:
     """Set the shadow-edge softness."""
     v = as_int(value, "shadow softness")
+    _at_least(v, 0, "shadow softness")
     _call("set_shadow_softness", v)
     return f"Shadow softness {v}"
 
 
-@command(r"set shadow resolution(?: to| =)? (?P<value>\d+)",
+@command(template="set shadow resolution [to] {value}",
          examples=["set shadow resolution to 2"],
          category=CATEGORY,
+         arg_types={"value": ArgType.NUMBER},
          notes="Shadow-map resolution multiplier: higher gives crisper "
                "shadows at a memory/speed cost (typical 1-4).")
 def set_shadow_resolution(value: str) -> str:
     """Set the shadow-map resolution multiplier."""
     v = as_int(value, "shadow resolution")
+    _at_least(v, 1, "shadow resolution")
     _call("set_shadow_resolution", v)
     return f"Shadow resolution {v}"
 
 
-# ---------------------------------------------------------------------------
-#   Depth of field (focus blur)
-# ---------------------------------------------------------------------------
-
-@command(r"(?:set )?(?:depth of field|depth blur|dof) " + _STATE,
-         examples=["set depth of field on", "depth blur off"],
+@command(template="[set] depth of field {state=on|off}",
+         examples=["set depth of field on", "depth of field off"],
          category=CATEGORY,
          arg_types={"state": ("on", "off")},
+         synonyms={"depth of field": ["depth blur", "dof"], "on": ["enabled", "true", "1"], "off": ["disabled", "false", "0"]},
          notes="Depth-of-field blur: keeps the focal plane sharp and blurs "
                "foreground/background, drawing the eye to the subject.")
 def set_depth_of_field(state: Optional[str] = None) -> str:
     """Turn depth-of-field (focus) blur on or off."""
     on = _on(state)
+    if on:
+        _call("set_use_outline", 0)
     _call("set_use_depth_blur", on)
     return f"Depth of field {'on' if on else 'off'}"
 
 
-@command(r"set (?:depth of field|depth blur|dof) strength(?: to| =)? (?P<value>[\d.]+)",
+@command(template="set depth of field strength [to] {value}",
          examples=["set depth of field strength to 1.0"],
          category=CATEGORY,
+         arg_types={"value": ArgType.NUMBER},
+         synonyms={"depth of field": ["depth blur", "dof"]},
          notes="How strongly out-of-focus regions are blurred.")
 def set_depth_of_field_strength(value: str) -> str:
     """Set the depth-of-field blur strength."""
     v = as_float(value, "depth of field strength")
+    _at_least(v, 0, "depth of field strength")
     _call("set_focus_blur_strength", v)
     return f"Depth of field strength {v:g}"
 
 
-@command(r"set (?:depth of field|depth blur|dof) (?:distance|depth)(?: to| =)? (?P<value>[\d.]+)",
+@command(template="set depth of field distance [to] {value}",
          examples=["set depth of field distance to 0.5"],
          category=CATEGORY,
+         arg_types={"value": ArgType.NUMBER},
+         synonyms={"depth of field": ["depth blur", "dof"], "distance": ["depth"]},
          notes="Where the focal plane sits in depth (0 = near, 1 = far). Put "
                "it on the subject you want sharp.")
 def set_depth_of_field_distance(value: str) -> str:
@@ -291,63 +292,55 @@ def set_depth_of_field_distance(value: str) -> str:
     return f"Depth of field distance {v:g}"
 
 
-# ---------------------------------------------------------------------------
-#   Post-processing (brightness / gamma)
-# ---------------------------------------------------------------------------
-
-@command(r"set brightness(?: to| =)? (?P<value>[\d.]+)",
+@command(template="set brightness [to] {value}",
          examples=["set brightness to 1.1"],
          category=CATEGORY,
+         arg_types={"value": ArgType.NUMBER},
          notes="Overall image brightness multiplier of the post-process pass "
                "(1.0 = unchanged).")
 def set_brightness(value: str) -> str:
     """Set the post-processing brightness."""
     v = as_float(value, "brightness")
+    _at_least(v, 0, "brightness", True)
     _call("set_effects_shader_brightness", v)
     return f"Brightness {v:g}"
 
 
-@command(r"set gamma(?: to| =)? (?P<value>[\d.]+)",
+@command(template="set gamma [to] {value}",
          examples=["set gamma to 1.0"],
          category=CATEGORY,
+         arg_types={"value": ArgType.NUMBER},
          notes="Gamma of the post-process pass (1.0 = unchanged; >1 lifts "
                "midtones, <1 deepens them).")
 def set_gamma(value: str) -> str:
     """Set the post-processing gamma."""
     v = as_float(value, "gamma")
+    _at_least(v, 0, "gamma", True)
     _call("set_effects_shader_gamma", v)
     return f"Gamma {v:g}"
 
 
-# ---------------------------------------------------------------------------
-#   Bond smoothness (roundness of stick cylinders)
-# ---------------------------------------------------------------------------
-
-@command(r"set bond smoothness(?: to| =)? (?P<value>\d+)",
+@command(template="set bond smoothness [to] {value}",
          examples=["set bond smoothness to 3"],
          category=CATEGORY,
+         arg_types={"value": ArgType.NUMBER},
          notes="Number of sides on the bond cylinders / atom spheres: higher "
                "is rounder and smoother (typical 1-4). Raise it for a "
                "close-up figure.")
 def set_bond_smoothness(value: str) -> str:
     """Set the bond/atom mesh smoothness factor."""
     v = as_int(value, "bond smoothness")
+    _at_least(v, 1, "bond smoothness")
     _call("set_bond_smoothness_factor", v)
     return f"Bond smoothness {v}"
 
 
-# ---------------------------------------------------------------------------
-#   Background colour
-# ---------------------------------------------------------------------------
-
-@command(r"set background(?: colou?r)?(?: to| =)? "
-         r"(?:(?P<r>[\d.]+) (?P<g>[\d.]+) (?P<b>[\d.]+)|"
-         r"(?P<colour>[a-zA-Z][a-zA-Z ]*?))\s*$",
-         examples=["set background to black", "set background white",
-                   "set background colour to 0.1 0.1 0.15"],
+@command(template=["[set] background [colour] [to] {r} {g} {b}",
+                   "[set] background [colour] [to] {colour}"],
+         examples=["set background to black", "background black", "set background white", "set background colour to 0.1 0.1 0.15"],
          category=CATEGORY,
-         arg_types={"colour": ArgType.COLOUR},
-         notes="Background colour, by name (e.g. black, white, sky blue) or as "
+         arg_types={"colour": ArgType.COLOUR, "r": ArgType.NUMBER, "g": ArgType.NUMBER, "b": ArgType.NUMBER},
+         notes="Background colour, by name (e.g. black, white, sky) or as "
                "three 0-1 RGB values. Black or near-black makes bright models "
                "pop; white suits print figures.")
 def set_background(colour: Optional[str] = None, r: Optional[str] = None,
@@ -358,21 +351,19 @@ def set_background(colour: Optional[str] = None, r: Optional[str] = None,
                             as_float(b, "blue"))
     else:
         red, green, blue = resolve_colour(colour or "black")
+    for name, c in (("red", red), ("green", green), ("blue", blue)):
+        if not 0 <= c <= 1:
+            raise CommandError(f"background {name} must be between 0 and 1, got {c:g}")
     _call("set_background_colour", red, green, blue)
     return f"Background colour ({red:g}, {green:g}, {blue:g})"
 
 
-# ---------------------------------------------------------------------------
-#   Per-model material (specular highlight / shininess)
-# ---------------------------------------------------------------------------
-
-@command(r"set (?:model )?(?:specular|shininess|material)"
-         r"(?: (?:for|of) model (?P<model>\S+))?"
-         r"(?: to| =)? (?P<strength>[\d.]+)(?: (?P<shininess>[\d.]+))?",
-         examples=["set model specular to 0.5 128",
-                   "set specular for model 0 to 0.3"],
+@command(template=["[set] [model] specular [to] {strength} [{shininess}]",
+                   "[set] [model] specular [for|of] model {model} [to] {strength} [{shininess}]"],
+         examples=["set model specular to 0.5 128", "set specular for model 0 to 0.3"],
          category=CATEGORY,
-         arg_types={"model": ArgType.MODEL},
+         arg_types={"model": ArgType.MODEL, "strength": ArgType.NUMBER, "shininess": ArgType.NUMBER},
+         synonyms={"specular": ["shininess", "material"]},
          notes="Specular highlight of a model's atoms: STRENGTH (~0-1, how "
                "bright the highlight) and optional SHININESS (~8-256, how "
                "tight it is). Higher shininess gives a smaller, glossier "

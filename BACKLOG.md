@@ -676,6 +676,21 @@ the tautomers should be images and RDKit pickles - or possibly minimal cifs.
 Minimal cifs can be made from RDKit molecules, as was done for the recent
 update for Lidia (the from-scratch CCD-style writer).
 
+## Review the pyrogen tautomer tests (`pyrogen/tautomer.py`)
+
+The module's own `__main__` suite does not pass: 12 of the 64 entries in
+`tautomer_enumeration_tests` fail with RDKit 2026.03, so a run aborts on an
+AssertionError long before it reaches the end of the list. The failures look
+like canonical-SMILES drift rather than tautomer bugs - case 38 expects
+`CN=c1cc[nH]c2ncnn21` and gets `CN=c1cc[nH]c2ncnn12`, the same molecule with
+different ring-closure numbering, and cases 42, 44, 45 and 46 differ only in
+which of two equivalent aromatic forms is canonical. The rest are cases 6, 27,
+29, 30, 36 and 37, and 39.
+
+Until the expectations are regenerated against a current RDKit the file cannot
+be used as a pass/fail gate. The work is deciding, case by case, which expected
+set is merely stale and which is a real change in the enumeration.
+
 ## pyrogen amide torsion: esd and period (small)
 
 For the torsion about an amide C-N bond pyrogen writes esd 20, period 2;
@@ -686,3 +701,68 @@ AceDRG writes esd 5, period 1. E.g. for 468 (lactam):
 
 Period 1 says that cis and trans are not equivalent. A small issue - it will
 make very little difference to a refinement.
+
+## References into `molecules` held across `molecules.push_back()`
+
+Any reference or pointer into `molecules[...]` held across a
+`molecules.push_back()` is a crash waiting for the right vector size: the
+push_back reallocates, every `coot::molecule_t` moves, and the reference is
+left pointing at freed memory. It fires only when the vector happens to be
+full, so it presents as an intermittent crash.
+
+PR #438 fixed the one live instance, in `fit_ligand_right_here()`, where an
+`xmap` reference bound before the push_back was passed to the jiggle-fit
+afterwards - a segfault on the second fit in a row (the ligand is molecule 4,
+capacity 4 -> 8). A scan of the `api/` methods that bind a reference into
+`molecules[...]` and later call `push_back()` turned up twelve candidates and
+no other that uses the reference after the push_back, so nothing else is
+broken today.
+
+What would make it structurally impossible: hold indices rather than
+references across a push_back, or make `molecules` a `std::deque`, whose
+references stay valid across push_back. The deque change needs a check that
+nothing relies on the storage being contiguous.
+
+## Delete the link transfer in `get_atom_selection()` once gemmi pads
+
+`gemmi::copy_to_mmdb()` already transfers `struct_conn` as mmdb links - it
+calls `gemmi::transfer_links_to_mmdb()` (`gemmi/mmdb.hpp`, annotated "based
+on code provided by Paul Emsley"), so Coot's own `transfer_links` lambda in
+`coot-utils/atom-selection-container.cc` is a second copy of a function that
+started here and went upstream. With both running, every connection was in
+the model twice: 66 mmdb links for the 33 connections of `pdb1lfg.ent`.
+
+The two are not equivalent, which is why the local copy is still the one that
+survives for now. Gemmi writes the atom name exactly as `gemmi::AtomAddress`
+holds it, which is unpadded, and nothing trims the name when the links are
+read back - `ideal/ng.cc:make_header_metal_links_ng()` builds an
+`atom_spec_t` from `link.atName1` verbatim, `get_monomer_atom_info()`
+compares it against the dictionary's `atom_id_4c`, and `util::get_atom()`
+compares it against `at->name`. So gemmi's links resolve to nothing and the
+header metal-link restraints are silently not made. The lambda now deletes
+gemmi's links before adding its own, and takes each name from the atom in the
+hierarchy that the connection points to (those names are correctly padded,
+`gemmi::Atom::padded_name()` having done that in `copy_to_mmdb()`).
+
+The fix belongs in gemmi, and a change there is pending. When
+`transfer_links_to_mmdb()` pads, both `transfer_links` and
+`add_links_to_models()` should be **deleted** rather than adjusted: gemmi's
+version also transfers the reported distance and the ASU/symmetry fields for
+`Asu::Different`, neither of which the Coot lambda does, so it is a superset
+once the names are right.
+
+Two things to carry over to the gemmi side. The padding rule needs the
+element, which `AtomAddress` does not carry, so gemmi's version will have to
+look the atom up in the hierarchy as the lambda now does - or pad from
+`Connection`'s own partners if a future gemmi records elements there. And the
+rule is the *length of the element symbol*, not whether the atom is a metal:
+a two-character symbol is left-justified, so the SE of MSE and SEC is `"SE  "`
+even though `mmdb::isMetal()` is false for selenium (and for Cl, Br, As, Te,
+Ge and Xe). The hand-rolled `ZN/MG/FE/CO/NI` list that used to do this job
+only ever looked like a metal list.
+
+Also still here: the "cootify the atom names" loop in `get_atom_selection()`
+never fires, because `copy_to_mmdb()` delivers four-character names from both
+PDB and mmCIF, so `l` is always 4. It now calls `coot::pad_atom_name()` and is
+correct if it ever does fire, but it is dead code and a candidate for removal
+at the same time.

@@ -55,6 +55,15 @@ namespace coot {
    // Use this to find things in $prefix/share/RDKit
    std::string rdkit_package_data_dir();
 
+   // Find RDKit's chemical-feature definitions file, BaseFeatures.fdef.
+   //
+   // Looked for, in this order: BaseFeatures.fdef in the current directory, the file
+   // named by $RDKIT_BASEFEATURES, the file named by $COOT_CHEMICAL_FEATURES_DEF,
+   // $RDBASE/Data/BaseFeatures.fdef and rdkit_package_data_dir()/Data/BaseFeatures.fdef.
+   //
+   // @return the file name, or the empty string if it was not found.
+   std::string rdkit_base_features_file_name();
+
    // use env var COOT_N_THREADS (or fallback) to get the number of threads
    unsigned int get_max_number_of_threads();
    // using this:

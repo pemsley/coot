@@ -200,8 +200,7 @@ molecules_container_t::fit_ligand_right_here(int imol_protein, int imol_map, int
                   wlig.install_ligand(ligand_mol);
                }
 
-               clipper::Xmap<float> &xmap = molecules[imol_map].xmap;
-               wlig.import_map_from(xmap);
+               wlig.import_map_from(molecules[imol_map].xmap);
                short int mask_waters_flag = true;
                wlig.set_map_atom_mask_radius(2.0);  // Angstroms
                mmdb::Manager *protein_mol = molecules[imol_protein].atom_sel.mol;
@@ -253,10 +252,10 @@ molecules_container_t::fit_ligand_right_here(int imol_protein, int imol_map, int
                         float rmsd = molecules[imol_map].get_map_rmsd_approx();
                         int   jiggle_n_trials = 5000;
                         float jiggle_tf = 2.0;
-                        // Don't use xmap here: molecules.push_back() above can move the molecules,
-                        // and then xmap refers to a map that is no longer there.
-                        const clipper::Xmap<float> &xmap_now = molecules[imol_map].xmap;
-                        molecules[imol_in_hope].fit_to_map_by_random_jiggle_using_atom_selection(lig_cid, xmap_now, rmsd,
+                        // Take the map from the vector here: the push_back() above can move the
+                        // molecules, so a reference taken before it would be dangling.
+                        const clipper::Xmap<float> &xmap = molecules[imol_map].xmap;
+                        molecules[imol_in_hope].fit_to_map_by_random_jiggle_using_atom_selection(lig_cid, xmap, rmsd,
                                                                                                  jiggle_n_trials, jiggle_tf);
                      }
                   }

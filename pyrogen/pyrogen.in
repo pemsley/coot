@@ -25,9 +25,26 @@ if [[ "$systype" == MINGW* ]] ; then
    PATH=$prfx/lib:$PATH
 fi
 
+# pyrogen.py and the pyrogen extension modules are installed in the coot
+# site-packages (and its coot sub-directory) - which is not a site directory
+# for the interpreter that we run here, so the coot.pth there is not read.
+py_site_packages=$prfx/lib/python@PYTHON_VERSION@/site-packages
+if [ -z "$PYTHONPATH" ] ; then
+   PYTHONPATH=$py_site_packages:$py_site_packages/coot
+else
+   PYTHONPATH=$py_site_packages:$py_site_packages/coot:${PYTHONPATH}
+fi
+export PYTHONPATH
+
 # no point in --check-libs - we are running python and dynamically loading the libs
 
 # echo DYLD_FALLBACK_LIBRARY_PATH $DYLD_FALLBACK_LIBRARY_PATH
 export PATH=$prfx/bin:$PATH
 
-@PYTHON@ -m pyrogen "${@}"
+# The RDKit that pyrogen_boost was linked against and the rdkit module of the
+# interpreter must share their boost::python - otherwise the ROMol converters
+# are in different registries and the pyrogen_boost functions reject their
+# arguments. Set PYROGEN_PYTHON if @PYTHON@ is not that interpreter.
+pyrogen_python=${PYROGEN_PYTHON:-@PYTHON@}
+
+$pyrogen_python -m pyrogen "${@}"

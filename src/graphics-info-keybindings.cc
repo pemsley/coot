@@ -331,6 +331,9 @@ graphics_info_t::setup_key_bindings() {
                  graphics_info_t g;
                  if (g.moving_atoms_asc) {
                     g.clear_up_moving_atoms_wrapper(); g.clear_gl_rama_plot();
+                 } else if (named_selections.count(current_selection_name)) {
+                    current_selection_name = "sele";
+                    delete_named_selection("sele");
                  } else {
                     unfullscreen();
                  }
@@ -887,7 +890,7 @@ graphics_info_t::setup_key_bindings() {
    // kb_vec.push_back(std::pair<keyboard_key_t, key_bindings_t>(GDK_KEY_O,      key_bindings_t(l15, "NCS Skip backward")));
    kb_vec.push_back(std::pair<keyboard_key_t, key_bindings_t>(GDK_KEY_u,      key_bindings_t(l16, "Undo Move")));
    kb_vec.push_back(std::pair<keyboard_key_t, key_bindings_t>(GDK_KEY_Return, key_bindings_t(l18, "Accept Moving Atoms")));
-   kb_vec.push_back(std::pair<keyboard_key_t, key_bindings_t>(GDK_KEY_Escape, key_bindings_t(l19, "Reject Moving Atoms")));
+   kb_vec.push_back(std::pair<keyboard_key_t, key_bindings_t>(GDK_KEY_Escape, key_bindings_t(l19, "Reject Moving Atoms or Clear Selection")));
    kb_vec.push_back(std::pair<keyboard_key_t, key_bindings_t>(GDK_KEY_l,      key_bindings_t(l21, "Label/Unlabel Active Atom")));
    kb_vec.push_back(std::pair<keyboard_key_t, key_bindings_t>(GDK_KEY_L,      key_bindings_t(l21b, "Remove All Atom Labels")));
    kb_vec.push_back(std::pair<keyboard_key_t, key_bindings_t>(GDK_KEY_y,      key_bindings_t(l24, "Add Terminal Residue")));

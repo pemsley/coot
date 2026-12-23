@@ -192,6 +192,11 @@ namespace coot {
                                                      mmdb::Atom *env_atom,
                                                      int udd_h_bond_type_handle);
 
+      // Does the acceptor's own hydrogen already occupy the direction that this
+      // hydrogen is arriving from? If it does then there is no lone pair there to
+      // accept it, and this is not a hydrogen bond however the two atoms are typed.
+      static bool acceptor_direction_is_occupied(mmdb::Atom *h_at, mmdb::Atom *acceptor);
+
       // more general/useful version of the above
       class h_bond_info_t {
       public:

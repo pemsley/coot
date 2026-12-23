@@ -3849,7 +3849,7 @@ coot::molecule_t::add_compound(const coot::dictionary_residue_restraints_t &rest
 
 #include "coot-utils/reduce.hh"
 
-int
+coot::reduce::add_hydrogen_atoms_result_t
 coot::molecule_t::add_hydrogen_atoms(protein_geometry *geom_p) {
 
    make_backup("add_hydrogen_atoms");
@@ -3857,12 +3857,12 @@ coot::molecule_t::add_hydrogen_atoms(protein_geometry *geom_p) {
    coot::reduce r(atom_sel.mol, imol_no);
    r.add_geometry(geom_p);
    bool go_nuclear_flag = false;
-   r.add_hydrogen_atoms(go_nuclear_flag);
+   reduce::add_hydrogen_atoms_result_t result = r.add_hydrogen_atoms(go_nuclear_flag);
    coot::util::pdbcleanup_serial_residue_numbers(atom_sel.mol);
    atom_sel = make_asc(atom_sel.mol); // it would be better if there was a member function to do this.
 
    // save_info.new_modification("add-hydrogen-atoms");
-   return 1;
+   return result;
 
 }
 
@@ -3874,7 +3874,7 @@ coot::molecule_t::delete_hydrogen_atoms() {
    coot::reduce r(atom_sel.mol, imol_no);
    r.delete_hydrogen_atoms();
    atom_sel = make_asc(atom_sel.mol); // is there an asc function for this?
-   // save_info.new_modification("add-hydrogen-atoms");
+   // save_info.new_modification("delete-hydrogen-atoms");
    return 1;
 
 }

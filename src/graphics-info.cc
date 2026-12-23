@@ -1252,9 +1252,17 @@ graphics_info_t::setRotationCentre(coot::Cartesian new_centre, bool force_jump) 
       needs_centre_jump = false;
    }
 
+   // A smooth scroll updates the environment distances when its animation finishes (in
+   // smooth_sinusoidal_scroll_animation_func()).  A jump has no animation to finish, so it
+   // has to do it here - otherwise the environment distances are left around the atom we
+   // came from.  smooth_scroll_maybe() jumps when the move is longer than
+   // smooth_scroll_limit, which is how pressing space to go from one water to the next
+   // loses them.
+   //
    if (!already_here) {
       if (force_jump) {
          setRotationCentreSimple(new_centre);
+         update_environment_distances_by_rotation_centre_maybe(go_to_atom_molecule());
          do_post_set_rotation_centre();
          run_post_set_rotation_centre_hook();
       } else {
@@ -1266,6 +1274,7 @@ graphics_info_t::setRotationCentre(coot::Cartesian new_centre, bool force_jump) 
 
          if (needs_centre_jump)  {
             setRotationCentreSimple(new_centre);
+            update_environment_distances_by_rotation_centre_maybe(go_to_atom_molecule());
             do_post_set_rotation_centre();
             run_post_set_rotation_centre_hook();
          }
@@ -3294,6 +3303,8 @@ graphics_info_t::update_environment_graphics_object(int atom_index, int imol) {
 
    environment_object_bonds_box = molecules[imol].make_environment_bonds_box(atom_index, geom_p);
 
+   if (glareas.empty()) return;
+
    gtk_gl_area_attach_buffers(GTK_GL_AREA(graphics_info_t::glareas[0]));
    mesh_for_environment_distances.init(environment_object_bonds_box, background_is_black_p());
 
@@ -4524,6 +4535,7 @@ graphics_info_t::apply_undo() {
    // use (class) enum for the return value?
    int umol = Undo_molecule(coot::UNDO); // return -2 on uncertainty. Return -1 on "unset"/nothing
    if (umol == -2) {
+      state = -2;
       if (use_graphics_interface_flag) {
 
          // GtkWidget *dialog = create_undo_molecule_chooser_dialog();
@@ -4579,7 +4591,7 @@ graphics_info_t::apply_undo() {
                std::string s = "WARNING:: Changing to Undo molecule";
                add_status_bar_text(s);
             }
-            apply_undo();       // find another molecule to undo
+            state = apply_undo();       // find another molecule to undo
          }
       }
    }

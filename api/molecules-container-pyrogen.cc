@@ -224,8 +224,8 @@ int molecules_container_t::pyrogen_from_ccd_file(const std::string &ccd_file_nam
 //! @return the new molecule index or -1 on failure
 //! write a minimal CCD-style mmCIF from an RDKit molecule pickle - the input
 //! format for external dictionary generators (acedrg -c, pyrogen --mmcif).
-//! Atom names carried on the molecule are preserved; see
-//! coot-utils/acedrg-input-mmcif.hh.
+//! Atom names carried on the molecule are preserved - but only if the pickle
+//! was made with PicklerOps::AtomProps; see coot-utils/acedrg-input-mmcif.hh.
 //! @return 1 on success, 0 on failure
 int molecules_container_t::write_acedrg_input_mmcif_from_rdkit_mol_pickle_base64(const std::string &rdkit_mol_pickle_base64_string,
                                                                                  const std::string &compound_id,

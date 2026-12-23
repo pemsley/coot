@@ -126,7 +126,7 @@ go_to_ligand_inner() {
 	    // g.setRotationCentre(new_centre.position); // the target position is (should be) reached by the tick animation
                                                          // in coot::view_info_t::interpolate()
 	    g.perpendicular_ligand_view(imol, new_centre.residue_spec);
-            std::cout << "::::::::::::::::::::::::::: go_to_ligand_inner() C " << std::endl;
+            // std::cout << "::::::::::::::::::::::::::: go_to_ligand_inner() C " << std::endl;
             std::string name = g.molecules[imol].get_residue_name(new_centre.residue_spec);
 
             // 20220303-PE  No, we are still at the starting point when we get here.
@@ -4056,6 +4056,15 @@ void coot_all_atom_contact_dots_instanced(int imol) {
 void coot_all_atom_contact_dots(int imol) {
 
    coot_all_atom_contact_dots_instanced(imol);
+}
+
+void set_show_contact_dots(int state) {
+
+   graphics_info_t g;
+   g.set_show_atom_overlaps(state);
+   if (graphics_info_t::atom_overlaps_toggle_button)
+      gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(graphics_info_t::atom_overlaps_toggle_button), state);
+   graphics_draw();
 }
 
 //! \brief as above, but use the active molecule

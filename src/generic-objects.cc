@@ -49,6 +49,7 @@
 #include "c-interface-widgets.hh" // for generic_objects_dialog_table_add_object_internal()
 
 #include "graphics-info.h"
+#include "gtk-manual.hh"
 #include "c-interface-generic-objects.h"
 
 #include "utils/logging.hh"
@@ -641,6 +642,11 @@ void set_display_generic_object_simple(int object_number, short int istate) {
 
 void set_display_generic_object(int object_number, short int istate) {
    set_display_generic_object_simple(object_number, istate);
+   if (object_number >= 0 && object_number < static_cast<int>(graphics_info_t::generic_display_objects.size())) {
+      int imol = graphics_info_t::generic_display_objects[object_number].imol;
+      if (is_valid_model_molecule(imol))
+         update_display_control_mesh_toggles(imol);
+   }
    graphics_draw();
 }
 

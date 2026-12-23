@@ -7540,6 +7540,18 @@ Do you want to continue?
                 </object>
               </child>
 
+              <child>
+                <object class="GtkLabel" id="port_listening_indicator_label">
+                  <property name="label" translatable="yes">&lt;span color="#00b000"&gt;⬤&lt;/span&gt; </property>
+                  <property name="use-markup">True</property>
+                  <property name="tooltip-text">JSON/PRC Port listening</property>
+                  <property name="can-focus">0</property>
+                  <property name="margin-start">2</property>
+                  <property name="halign">end</property>
+                  <property name="visible">False</property>
+                </object>
+              </child>
+
             </object>
           </child>
         </object>

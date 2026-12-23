@@ -918,6 +918,58 @@ coot::atom_overlaps_container_t::h_bond_info_t::format() const {
    return s;
 }
 
+// A hydroxyl oxygen is typed HB_BOTH, so by type alone it is an acceptor even
+// while it is donating.  If its own hydrogen points at the hydrogen that is
+// arriving then there is no lone pair in that direction - there is a hydrogen -
+// and the two groups are both claiming to donate the same hydrogen bond.  Before
+// this test both halves of that impossible pair were rewarded, about 40 dots
+// each, which is enough to outscore the arrangement that is actually available.
+//
+// A tetrahedral oxygen's lone pairs are about 109 degrees from its O-H bond, so
+// an incoming hydrogen within 90 degrees of that bond is not meeting one.
+//
+bool
+coot::atom_overlaps_container_t::acceptor_direction_is_occupied(mmdb::Atom *h_at,
+                                                                mmdb::Atom *acceptor) {
+
+   if (! h_at) return false;
+   if (! acceptor) return false;
+   std::string ele(acceptor->element);
+   if (ele != " O" && ele != " N" && ele != " S") return false;
+   mmdb::Residue *residue_p = acceptor->residue;
+   if (! residue_p) return false;
+
+   clipper::Coord_orth a(acceptor->x, acceptor->y, acceptor->z);
+   clipper::Coord_orth inc(h_at->x, h_at->y, h_at->z);
+   clipper::Coord_orth v2 = inc - a;
+   double l2 = sqrt(v2.lengthsq());
+   if (l2 < 0.01) return false;
+
+   std::string alt_conf(acceptor->altLoc);
+   mmdb::Atom **residue_atoms = 0;
+   int n_residue_atoms = 0;
+   residue_p->GetAtomTable(residue_atoms, n_residue_atoms);
+   for (int iat=0; iat<n_residue_atoms; iat++) {
+      mmdb::Atom *at = residue_atoms[iat];
+      if (at->isTer()) continue;
+      if (at == h_at) continue;
+      if (std::string(at->element) != " H") continue;
+      std::string at_alt_conf(at->altLoc);
+      if (! at_alt_conf.empty())
+         if (! alt_conf.empty())
+            if (at_alt_conf != alt_conf) continue;
+      clipper::Coord_orth own(at->x, at->y, at->z);
+      clipper::Coord_orth v1 = own - a;
+      double l1 = sqrt(v1.lengthsq());
+      if (l1 > 1.25) continue; // not one of the acceptor's own hydrogens
+      if (l1 < 0.01) continue;
+      double cos_theta = (v1.x()*v2.x() + v1.y()*v2.y() + v1.z()*v2.z()) / (l1 * l2);
+      if (cos_theta > 0.0) // within 90 degrees of the acceptor's own X-H bond
+         return true;
+   }
+   return false;
+}
+
 
 coot::atom_overlaps_container_t::h_bond_info_t::h_bond_info_t(mmdb::Atom *ligand_atom,
                                                               mmdb::Atom *env_atom,
@@ -1003,6 +1055,20 @@ coot::atom_overlaps_container_t::h_bond_info_t::h_bond_info_t(mmdb::Atom *ligand
                is_h_bond_H_and_acceptor = true;
             }
          }
+      }
+
+      // the typing above says that the two atoms could make a hydrogen bond;
+      // this says whether the acceptor has a lone pair pointing at the hydrogen
+      // or its own hydrogen
+      if (is_h_bond_H_and_acceptor) {
+         mmdb::Atom *h_at = 0;
+         mmdb::Atom *acceptor = 0;
+         if (std::string(ligand_atom->element) == " H") { h_at = ligand_atom; acceptor = env_atom;    }
+         if (std::string(env_atom->element)    == " H") { h_at = env_atom;    acceptor = ligand_atom; }
+         if (h_at)
+            if (acceptor)
+               if (acceptor_direction_is_occupied(h_at, acceptor))
+                  is_h_bond_H_and_acceptor = false;
       }
    }
 }
@@ -1453,6 +1519,7 @@ coot::atom_overlaps_container_t::contact_dots_for_ligand(double dot_density_in, 
                      // If so, we want to know which one to which it was closest
 
                      double biggest_overlap = -1; // should be positive if we get a hit
+                     double deepest_overlap = -999; // r_2 - d: what ranks the contenders
                      mmdb::Atom *atom_with_biggest_overlap = 0;
                      double r_2_for_biggest_overlap = 0;
 
@@ -1493,9 +1560,24 @@ coot::atom_overlaps_container_t::contact_dots_for_ligand(double dot_density_in, 
                         if (d_sqrd < r_2_plus_prb_squard) {
 
                            // OK it was close to something.
-                           double delta_d_sqrd = r_2_plus_prb_squard - d_sqrd;
-                           if (delta_d_sqrd > biggest_overlap) {
-                              biggest_overlap = delta_d_sqrd;
+                           //
+                           // Rank the contenders by how deeply the surface point lies inside
+                           // the neighbour, and not by the probe-inflated quantity that decided
+                           // it was a contender at all.  The inflated radius belongs in the
+                           // test just above - it is how wide contacts get found, as molprobity
+                           // probe finds them - but as a ranking it rewards a large radius, so
+                           // a clashing hydrogen's parent heavy atom (N at 1.550 against H at
+                           // 1.200) wins the contest for the deepest points and the overlap is
+                           // then classified against that heavy atom, where it looks mild.
+                           // Measured on Tyr L87 of 1a0q with its hydroxyl hydrogen 1.30 A from
+                           // the amide hydrogen of Gly H44: of the nine surface points that
+                           // overlap that hydrogen by more than 0.5 A, seven were won by its
+                           // nitrogen, and the deepest - 1.090 A into the hydrogen - was
+                           // recorded as 0.587.
+                           double overlap_here = r_2 - sqrt(d_sqrd);
+                           if (overlap_here > deepest_overlap) {
+                              deepest_overlap = overlap_here;
+                              biggest_overlap = r_2_plus_prb_squard - d_sqrd; // for the spike length
                               atom_with_biggest_overlap = neighb_atom;
                               r_2_for_biggest_overlap = r_2;
                            }
@@ -1765,6 +1847,7 @@ coot::atom_overlaps_container_t::all_atom_contact_dots_internal_single_thread(do
                if (draw_it) {
 
                   double biggest_overlap = -1; // should be positive if we get a hit
+                  double deepest_overlap = -999; // r_2 - d: what ranks the contenders
                   mmdb::Atom *atom_with_biggest_overlap = 0;
                   double r_2_for_biggest_overlap = 0;
 
@@ -1786,10 +1869,12 @@ coot::atom_overlaps_container_t::all_atom_contact_dots_internal_single_thread(do
                                   << " comparing " << d_sqrd << " vs " << r_2_plus_prb_squard
                                   << std::endl;
                      if (d_sqrd < r_2_plus_prb_squard) {
-                        // a contact dot on something
-                        double delta_d_sqrd = r_2_plus_prb_squard - d_sqrd;
-                        if (delta_d_sqrd > biggest_overlap) {
-                           biggest_overlap = delta_d_sqrd;
+                        // a contact dot on something. Ranked by the actual overlap, not by the
+                        // probe-inflated quantity - see contact_dots_for_ligand() above.
+                        double overlap_here = r_2 - sqrt(d_sqrd);
+                        if (overlap_here > deepest_overlap) {
+                           deepest_overlap = overlap_here;
+                           biggest_overlap = r_2_plus_prb_squard - d_sqrd; // for the spike length
                            atom_with_biggest_overlap = neighb_atom;
                            r_2_for_biggest_overlap = r_2;
                         }
@@ -2127,6 +2212,7 @@ coot::atom_overlaps_container_t::contacts_for_atom(int iat,
       if (draw_it) { // it's on the vdw surface at least...
 
          double biggest_overlap = -1; // should be positive if we get a hit
+         double deepest_overlap = -999; // r_2 - d: what ranks the contenders
          mmdb::Atom *atom_with_biggest_overlap = 0;
          double r_2_for_biggest_overlap = 0;
 
@@ -2148,10 +2234,12 @@ coot::atom_overlaps_container_t::contacts_for_atom(int iat,
             double d_sqrd = (pt_na - pt_at_surface).lengthsq();
 
             if (d_sqrd < r_2_plus_prb_squard) {
-               // a contact dot on something
-               double delta_d_sqrd = r_2_plus_prb_squard - d_sqrd;
-               if (delta_d_sqrd > biggest_overlap) {
-                  biggest_overlap = delta_d_sqrd;
+               // a contact dot on something. Ranked by the actual overlap, not by the
+               // probe-inflated quantity - see contact_dots_for_ligand() above.
+               double overlap_here = r_2 - sqrt(d_sqrd);
+               if (overlap_here > deepest_overlap) {
+                  deepest_overlap = overlap_here;
+                  biggest_overlap = r_2_plus_prb_squard - d_sqrd; // for the spike length
                   atom_with_biggest_overlap = neighb_atom;
                   r_2_for_biggest_overlap = r_2;
                }

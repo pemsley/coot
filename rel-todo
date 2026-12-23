@@ -1,6 +1,26 @@
 --- Items---
 
+o make progress with the aardvark
+
+o how does MODRES word (context is protonation of HIS)
+
+o use res-trace with one thread and track failures
+
+o ramachandran validation function should process all models
+
+o interpolate structures between "native" and "recombinant" - there is also "apo"
+
+o Ribbons + Ligands
+
+o add a molecule chooser for importing a cif dictionary
+
 o pull in commits from Bernhard.
+
+o investigate
+   // save_info.new_modification("add-hydrogen-atoms");
+   in coot-molecule.cc
+
+o add_riding_hydrogens() does the function actuall do that?
 
 o fsc with masking.
 

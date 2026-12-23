@@ -27,6 +27,7 @@ AM_CPPFLAGS = \
 AM_CXXFLAGS = $(COOT_WINDOWS_CFLAGS) \
 	$(CLIPPER_CXXFLAGS)	     \
 	$(GLOB_CFLAGS)		     \
+	$(RDKIT_PREFIX_CXXFLAGS)     \
 	-DPKGDATADIR='"$(pkgdatadir)"'
 
 lib_LTLIBRARIES=libcoot-utils.la

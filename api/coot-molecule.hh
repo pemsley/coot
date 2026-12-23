@@ -44,6 +44,7 @@
 #include "coot-utils/atom-tree.hh"
 #include "coot-utils/texture-as-floats.hh"
 #include "coot-utils/coot-align.hh"
+#include "coot-utils/reduce.hh"
 #include "geometry/residue-and-atom-specs.hh"
 #include "coords/Cartesian.hh"
 #include "coords/Bond_lines.hh"
@@ -1197,8 +1198,8 @@ namespace coot {
       //! "factor" might typically be say 0.9 or 1.1
       void multiply_residue_temperature_factors(const std::string &cid, float factor);
 
-      //! @return 1 on a successful additions, 0 on failure.
-      int add_hydrogen_atoms(protein_geometry *geom); // because of coot::reduce api - hmm.
+      //! @return FAIL, SOME_ATOMS_MISSING or SUCCESS
+      reduce::add_hydrogen_atoms_result_t add_hydrogen_atoms(protein_geometry *geom); // because of coot::reduce api - hmm.
 
       //! @return 1 on a successful additions, 0 on failure.
       int delete_hydrogen_atoms();

@@ -14,10 +14,4 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
 # Lesser General Public License for more details.
 
-"""Command modules.
-
-Each module in this package registers one group of related commands via
-the ``@command`` decorator.  The parent package imports them all
-automatically (see ``coot_commands/__init__.py``); there is nothing to
-edit here when adding a module.
-"""
+"""Command modules, imported automatically by the parent package."""
