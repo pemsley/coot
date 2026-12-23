@@ -85,6 +85,8 @@ def describe(by_model: ByModel, limit: int = 6) -> str:
     parts = []
     total = count(by_model)
     for imol, specs in sorted(by_model.items()):
+        if not specs:
+            continue
         stretch = one_stretch(specs)
         if stretch and stretch[1] != stretch[2] and stretch[0]:
             parts.append(f"{stretch[0]}/{stretch[1]}-{stretch[2]} in model {imol}")
@@ -112,18 +114,22 @@ def each(by_model: ByModel, act: Callable[[int, str, int, str], str], done: str)
     One residue gives *act*'s own message; several give '<done> <residues>',
     with any residues that failed listed after it.
     """
-    messages, failed = [], []
+    messages, failed, succeeded = [], [], {}
     for imol, specs in sorted(by_model.items()):
         for chain, resno, ins in specs:
             try:
                 messages.append(act(imol, chain, resno, ins))
+                succeeded.setdefault(imol, []).append((chain, resno, ins))
             except CommandError as e:
                 failed.append(f"{name((chain, resno, ins))}: {e}")
     if count(by_model) == 1:
         if failed:
             raise CommandError(failed[0].split(": ", 1)[1])
         return messages[0]
-    text = f"{done} {describe(by_model)}"
+    listed = "; ".join(failed[:5]) + ("; ..." if len(failed) > 5 else "")
+    if not succeeded:
+        raise CommandError(f"Failed for all {len(failed)}: {listed}")
+    text = f"{done} {describe(succeeded)}"
     if failed:
-        text += f". Failed for {len(failed)}: " + "; ".join(failed[:5]) + ("; ..." if len(failed) > 5 else "")
+        text += f". Failed for {len(failed)}: {listed}"
     return text

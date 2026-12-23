@@ -33,6 +33,12 @@ except ImportError:
 CATEGORY = "Refine"
 
 
+def _isotropic_b(atom) -> float:
+    """B from a residue_info_py atom, which is a list [B, u11, ..., u23] for anisotropic atoms."""
+    b = atom[1][1]
+    return b[0] if isinstance(b, list) else b
+
+
 @command(template="refine [the] b-factor|b-factors [of|for|in] [{sel}]",
          synonyms={"refine": ["shiftfield refine"], "b-factors": ["b-values", "b-value", "adps", "adp", "temperature factors",
                                  "temperature factor", "atomic displacement parameters",
@@ -54,7 +60,7 @@ def refine_b_factors(sel: Optional[str] = None) -> str:
     for imol, specs in sorted(chosen.items()):
         keep = set(specs)
         others = [spec for spec in res_mod.residues(f"model {imol}").get(imol, []) if spec not in keep]
-        old = [[imol, chain, resno, ins, atom[0][0], atom[0][1], "B", atom[1][1]]
+        old = [[imol, chain, resno, ins, atom[0][0], atom[0][1], "B", _isotropic_b(atom)]
                for chain, resno, ins in others
                for atom in (coot.residue_info_py(imol, chain, resno, ins) or [])]
         coot.shiftfield_b_factor_refinement(imol)

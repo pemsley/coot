@@ -22,7 +22,7 @@ import re
 from typing import Callable, Dict, Iterable, Optional, Union
 
 from coot_commands.template import CompiledTemplates
-from coot_commands.types import CommandError, NoMatch
+from coot_commands.types import CommandError, NoMatch, UnreadSelection
 
 Handler = Callable[..., str]
 
@@ -157,7 +157,7 @@ def dispatch(text: str) -> Optional[str]:
             try:
                 return cmd.handler(**match.groupdict())
             except NoMatch as e:
-                if unread is None and str(e).startswith("Couldn't select"):
+                if unread is None and isinstance(e, UnreadSelection):
                     unread = str(e)
     if unread:
         raise CommandError(unread)

@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <stdexcept>
 #include <regex>
 #include <set>
 #include <unordered_map>
@@ -45,6 +46,24 @@ namespace {
       std::string message;
       int position;
    };
+
+   int to_int(const std::string &text) {
+      try {
+         return std::stoi(text);
+      }
+      catch (const std::out_of_range &) {
+         throw selection_error{"'" + text + "' is too large a number", -1};
+      }
+   }
+
+   float to_float(const std::string &text) {
+      try {
+         return std::stof(text);
+      }
+      catch (const std::out_of_range &) {
+         throw selection_error{"'" + text + "' is too large a number", -1};
+      }
+   }
 
    bool is_operator_char(char c) {
       return c == '(' || c == ')' || c == '&' || c == '|' || c == '!' || c == '<' || c == '>' || c == '=' || c == ',';
@@ -295,7 +314,7 @@ namespace {
          if (!model.empty() && model != "*") {
             if (!std::regex_match(model, imol_field))
                return false;
-            imol = std::stoi(model);
+            imol = to_int(model);
          }
          cid = rest.empty() ? "/*/*/*/*" : "//" + rest;
          return true;
@@ -324,10 +343,10 @@ namespace {
          std::smatch m;
          if (!std::regex_match(part, m, piece)) return false;
          residue_range_t range;
-         range.first = std::stoi(m.str(1));
+         range.first = to_int(m.str(1));
          range.ins_code = m.str(2);
          range.is_range = m[3].matched;
-         range.last = range.is_range ? std::stoi(m.str(3)) : range.first;
+         range.last = range.is_range ? to_int(m.str(3)) : range.first;
          if (range.last < range.first) std::swap(range.first, range.last);
          ranges.push_back(range);
       }
@@ -459,7 +478,7 @@ namespace {
          if (!accept({"\xC3\x85", "\xC3\xA5", "angstrom", "angstroms", "ang"}))
             if (peek() == "a" && peek(1) == "of")
                pos++;
-         return std::stof(text);
+         return to_float(text);
       }
 
       template<class F> mask_t where(F f) const {
@@ -680,13 +699,13 @@ namespace {
          else if (accept({"between"})) {
             op = BETWEEN;
             if (at_end() || !looks_like_number(tokens[pos].text)) fail("expected a number after 'between'");
-            low = std::stof(tokens[pos++].text);
+            low = to_float(tokens[pos++].text);
             if (!accept({"and"})) fail("expected 'and' in 'between ... and ...'");
          } else {
             fail("expected a comparison like 'above 60' after '" + what + "'");
          }
          if (at_end() || !looks_like_number(tokens[pos].text)) fail("expected a number after '" + tokens[pos-1].text + "'");
-         float value = std::stof(tokens[pos++].text);
+         float value = to_float(tokens[pos++].text);
          return operand_t(where([=] (int, mmdb::Atom *at) {
             float x = b_factor ? at->tempFactor : at->occupancy;
             switch (op) {
@@ -710,7 +729,7 @@ namespace {
             if (accept({"to"})) {
                if (!is_number_token(0)) fail("expected a residue number after 'to'");
                residue_range_t &range = ranges.back();
-               range.last = std::stoi(tokens[pos++].text);
+               range.last = to_int(tokens[pos++].text);
                range.is_range = true;
                if (range.last < range.first) std::swap(range.first, range.last);
             }
@@ -747,7 +766,7 @@ namespace {
       bool residue_name_present(const std::string &name) const {
          for (const auto &ma : context.molecules)
             for (int i=0; i<ma.n_atoms; i++)
-               if (trimmed(ma.atoms[i]->GetResName()) == name)
+               if (ma.atoms[i] && trimmed(ma.atoms[i]->GetResName()) == name)
                   return true;
          return false;
       }
@@ -935,7 +954,7 @@ namespace {
             for (const auto &item : take_list(word)) {
                if (item.find_first_not_of("0123456789") != std::string::npos)
                   fail("expected a model number after '" + word + "'");
-               molecules.insert(std::stoi(item));
+               molecules.insert(to_int(item));
             }
             return operand_t(where([molecules] (int imol, mmdb::Atom *) { return molecules.count(imol) > 0; }), kind_t::MODEL);
          }

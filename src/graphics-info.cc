@@ -4526,6 +4526,7 @@ graphics_info_t::apply_undo() {
    // use (class) enum for the return value?
    int umol = Undo_molecule(coot::UNDO); // return -2 on uncertainty. Return -1 on "unset"/nothing
    if (umol == -2) {
+      state = -2;
       if (use_graphics_interface_flag) {
 
          // GtkWidget *dialog = create_undo_molecule_chooser_dialog();
@@ -4581,7 +4582,7 @@ graphics_info_t::apply_undo() {
                std::string s = "WARNING:: Changing to Undo molecule";
                add_status_bar_text(s);
             }
-            apply_undo();       // find another molecule to undo
+            state = apply_undo();       // find another molecule to undo
          }
       }
    }

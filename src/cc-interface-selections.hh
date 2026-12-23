@@ -104,17 +104,11 @@ void set_selection_style(const std::string &style);
 //! \brief "halos" or "outline"
 std::string selection_style();
 
-//! \brief the selection that the mouse edits and whose atoms are highlighted
+//! \brief the selection whose atoms are highlighted
 std::string current_selection();
 
-//! \brief set the selection that the mouse edits and whose atoms are highlighted
+//! \brief set the selection whose atoms are highlighted
 void set_current_selection(const std::string &name);
-
-//! \brief what a Ctrl-click selects: 0 atoms, 1 residues, 2 chains
-void set_selection_pick_mode(int mode);
-
-//! \brief what a Ctrl-click selects: 0 atoms, 1 residues, 2 chains
-int get_selection_pick_mode();
 
 #ifdef USE_PYTHON
 //! \brief the names of the named selections

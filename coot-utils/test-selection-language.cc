@@ -313,6 +313,11 @@ int main(int argc, char **argv) {
       {"poorly fitting residues", "poorly fitting residues need a refinement map"},
       {"residues", "'residues' on its own would be everything - say which, e.g. 'residues 40 to 50' or 'residues near the ligand', or write 'everything'"},
       {"chain", "'chain' on its own would be everything - say which, e.g. 'chain A' or 'chains containing HEM', or write 'everything'"},
+      {"residues 99999999999", "'99999999999' is too large a number"},
+      {"/99999999999/A/1", "'99999999999' is too large a number"},
+      {"model 99999999999", "'99999999999' is too large a number"},
+      {"waters within 10000000000000000000000000000000000000000 of A45", "'10000000000000000000000000000000000000000' is too large a number"},
+      {"b above 10000000000000000000000000000000000000000", "'10000000000000000000000000000000000000000' is too large a number"},
       {"all atoms", "'atoms' on its own would be everything - say which, e.g. 'CA atoms' or 'atoms near the ligand', or write 'everything'"}
    };
    for (const auto &item : expected_errors) {

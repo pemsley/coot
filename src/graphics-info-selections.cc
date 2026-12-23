@@ -214,29 +214,6 @@ graphics_info_t::add_atoms_to_named_selection(const std::string &name, int imol,
 }
 
 void
-graphics_info_t::toggle_atoms_in_named_selection(const std::string &name, int imol,
-                                                 const std::vector<mmdb::Atom *> &atoms) {
-
-   coot::named_selection_t &selection = named_selections[name];
-   selection.mark_edited();
-   std::set<coot::named_selection_t::atom_key_t> &keys = selection.atoms[imol];
-   bool all_selected = true;
-   for (mmdb::Atom *at : atoms)
-      if (! keys.count(coot::named_selection_t::key(at)))
-         all_selected = false;
-   for (mmdb::Atom *at : atoms) {
-      if (all_selected)
-         keys.erase(coot::named_selection_t::key(at));
-      else
-         keys.insert(coot::named_selection_t::key(at));
-   }
-   if (keys.empty())
-      selection.atoms.erase(imol);
-   selection_halos_need_update = true;
-   graphics_draw();
-}
-
-void
 graphics_info_t::delete_named_selection(const std::string &name) {
 
    named_selections.erase(name);
@@ -257,27 +234,6 @@ graphics_info_t::named_selection_atoms(const std::string &name, int imol) {
    for (int i=0; i<asc.n_selected_atoms; i++)
       if (it_mol->second.count(coot::named_selection_t::key(asc.atom_selection[i])))
          atoms.push_back(asc.atom_selection[i]);
-   return atoms;
-}
-
-std::vector<mmdb::Atom *>
-graphics_info_t::atoms_for_selection_pick(int imol, mmdb::Atom *picked_atom) {
-
-   std::vector<mmdb::Atom *> atoms;
-   if (selection_pick_mode == 0) {
-      atoms.push_back(picked_atom);
-      return atoms;
-   }
-   mmdb::Residue *residue = picked_atom->GetResidue();
-   mmdb::Chain *chain = residue ? residue->GetChain() : nullptr;
-   const atom_selection_container_t &asc = molecules[imol].atom_sel;
-   for (int i=0; i<asc.n_selected_atoms; i++) {
-      mmdb::Atom *at = asc.atom_selection[i];
-      mmdb::Residue *r = at->GetResidue();
-      bool same = (selection_pick_mode == 2) ? (r && r->GetChain() == chain) : (r == residue);
-      if (same)
-         atoms.push_back(at);
-   }
    return atoms;
 }
 
@@ -382,7 +338,8 @@ graphics_info_t::draw_selection_outline(stereo_eye_t eye) {
             mmdb::Manager *mol = molecules[imol].atom_sel.mol;
             int selhnd = mol->NewSelection();
             for (mmdb::Atom *at : atoms)
-               mol->SelectAtom(selhnd, at, mmdb::SKEY_OR);
+               mol->SelectAtom(selhnd, at, mmdb::SKEY_OR, false);
+            mol->MakeSelIndex(selhnd);
             int model_number = atoms[0]->GetModelNum();
             molecular_mesh_generator_t mmg;
             std::pair<std::vector<s_generic_vertex>, std::vector<g_triangle> > p =
@@ -417,111 +374,4 @@ graphics_info_t::draw_selection_outline(stereo_eye_t eye) {
    glm::vec3 rc(ccrc.x(), ccrc.y(), ccrc.z());
    mesh_for_selection_outline.draw(&shader_for_outline_of_active_residue, eye, mvp, model_rotation, dummy_lights,
                                    eye_position, rc, 1.0f, bg_col, false, false, false);
-}
-
-bool
-graphics_info_t::selection_click_allowed() {
-
-   return ! (pick_pending_flag || in_distance_define || in_angle_define || in_torsion_define ||
-             in_range_define || in_residue_info_define || in_user_defined_define || delete_item_atom ||
-             delete_item_water || in_edit_chi_mode_flag || tomo_picker_flag);
-}
-
-void
-graphics_info_t::toggle_picked_atom_in_current_selection() {
-
-   graphics_info_t g;
-   bool intermediate_atoms_only_flag = false;
-   pick_info naii = g.atom_pick_gtk3(intermediate_atoms_only_flag);
-   if (! naii.success) return;
-   mmdb::Atom *at = molecules[naii.imol].atom_sel.atom_selection[naii.atom_index];
-   toggle_atoms_in_named_selection(current_selection_name, naii.imol, atoms_for_selection_pick(naii.imol, at));
-   add_status_bar_text(current_selection_name + ": " + std::to_string(named_selections[current_selection_name].size()) +
-                       " atoms selected");
-}
-
-void
-graphics_info_t::add_atoms_in_selection_box() {
-
-   GtkAllocation allocation = get_glarea_allocation();
-   float w = allocation.width;
-   float h = allocation.height;
-   double x_min = std::min(selection_box_start.first,  selection_box_end.first);
-   double x_max = std::max(selection_box_start.first,  selection_box_end.first);
-   double y_min = std::min(selection_box_start.second, selection_box_end.second);
-   double y_max = std::max(selection_box_start.second, selection_box_end.second);
-   if (x_max - x_min < 3.0 && y_max - y_min < 3.0) {
-      graphics_draw();
-      return;
-   }
-
-   glm::mat4 mvp = get_molecule_mvp(stereo_eye_t::MONO);
-   for (int imol=0; imol<n_molecules(); imol++) {
-      if (! is_valid_model_molecule(imol)) continue;
-      if (! molecules[imol].draw_it) continue;
-      const atom_selection_container_t &asc = molecules[imol].atom_sel;
-      std::set<void *> containers;
-      std::vector<mmdb::Atom *> inside;
-      for (int i=0; i<asc.n_selected_atoms; i++) {
-         mmdb::Atom *at = asc.atom_selection[i];
-         glm::vec4 p = mvp * glm::vec4(at->x, at->y, at->z, 1.0f);
-         if (p.w == 0.0f) continue;
-         glm::vec3 ndc = glm::vec3(p) / p.w;
-         if (ndc.z < -1.0f || ndc.z > 1.0f) continue;
-         double sx = (ndc.x + 1.0) * 0.5 * w;
-         double sy = (1.0 - ndc.y) * 0.5 * h;
-         if (sx < x_min || sx > x_max || sy < y_min || sy > y_max) continue;
-         inside.push_back(at);
-         mmdb::Residue *r = at->GetResidue();
-         containers.insert(selection_pick_mode == 2 ? static_cast<void *>(r->GetChain()) : static_cast<void *>(r));
-      }
-      if (inside.empty()) continue;
-      if (selection_pick_mode != 0) {
-         inside.clear();
-         for (int i=0; i<asc.n_selected_atoms; i++) {
-            mmdb::Atom *at = asc.atom_selection[i];
-            mmdb::Residue *r = at->GetResidue();
-            void *c = selection_pick_mode == 2 ? static_cast<void *>(r->GetChain()) : static_cast<void *>(r);
-            if (containers.count(c))
-               inside.push_back(at);
-         }
-      }
-      add_atoms_to_named_selection(current_selection_name, imol, inside);
-   }
-   auto it = named_selections.find(current_selection_name);
-   if (it != named_selections.end())
-      add_status_bar_text(current_selection_name + ": " + std::to_string(it->second.size()) + " atoms selected");
-   graphics_draw();
-}
-
-void
-graphics_info_t::draw_selection_box() {
-
-   if (! selection_box_active) return;
-   if (! lines_mesh_for_selection_box_is_set_up) {
-      std::vector<s_generic_vertex> empty_vertices(4);
-      std::vector<unsigned int> empty_indices(8, 0);
-      lines_mesh_for_selection_box.set_name("selection box");
-      lines_mesh_for_selection_box.setup_vertices_and_indices(empty_vertices, empty_indices);
-      lines_mesh_for_selection_box_is_set_up = true;
-   }
-   GtkAllocation allocation = get_glarea_allocation();
-   float w = allocation.width;
-   float h = allocation.height;
-   auto to_ndc = [w, h] (double x, double y) {
-      return glm::vec3(2.0 * x / w - 1.0, 1.0 - 2.0 * y / h, -1.0);
-   };
-   glm::vec3 normal(0.0f, 0.0f, 1.0f);
-   glm::vec4 colour(1.0f, 0.35f, 0.75f, 1.0f);
-   const auto &a = selection_box_start;
-   const auto &b = selection_box_end;
-   std::vector<s_generic_vertex> vertices = {
-      s_generic_vertex(to_ndc(a.first, a.second), normal, colour),
-      s_generic_vertex(to_ndc(b.first, a.second), normal, colour),
-      s_generic_vertex(to_ndc(b.first, b.second), normal, colour),
-      s_generic_vertex(to_ndc(a.first, b.second), normal, colour) };
-   std::vector<unsigned int> indices = { 0, 1, 1, 2, 2, 3, 3, 0 };
-   lines_mesh_for_selection_box.update_vertices_and_indices(vertices, indices);
-   glm::mat4 identity(1.0f);
-   lines_mesh_for_selection_box.draw(&shader_for_hud_lines, identity, identity);
 }

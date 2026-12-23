@@ -4645,8 +4645,6 @@ graphics_info_t::draw_hud_elements() {
 
    draw_hud_colour_bar();
 
-   draw_selection_box();
-
 }
 
 bool

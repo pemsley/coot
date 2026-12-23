@@ -547,7 +547,7 @@ def test_keyword_completion_fills_unambiguous_word():
 
 def test_keyword_completion_lists_options_and_shared_prefix():
     replacement, options = complete("show ")
-    assert options == ["environment", "map", "maps", "model", "models", "only",
+    assert options == ["contact", "environment", "map", "maps", "model", "models", "only",
                        "ribbons", "surface", "symmetry", "unit"]
     assert replacement == "show "
     # "view" must NOT leak here from the "perspective view" example.
@@ -1997,7 +1997,31 @@ def test_naming_growing_and_describing_selections():
         assert ("grow_selection", ("pocket", 3.0)) in fake.calls
         out = cli.run_command("describe the selection")
         assert "• protein: 1 residue - A/45" in out and "• ligands: A/101 LIG" in out, out
-        assert "Unrecognised command" in cli.run_command("add A50 to nowhere")
+        assert cli.run_command("add A50 to nowhere") == "Error: no selection called nowhere"
+        assert cli.run_command("grow nosuch by 3") == "Error: no selection called nosuch"
+        assert cli.run_command("invert nosuch") == "Error: no selection called nosuch"
+
+
+def test_tab_after_colour_lists_map_without_filling_it_in():
+    with _use_coot(_FakeSelectionWords(), selection_mod):
+        assert complete("colour ") == ("colour ", ["map"])
+        assert complete("colour m") == ("colour m", ["map"])
+
+
+def test_each_reports_only_the_residues_that_worked():
+    from coot_commands import residues as r
+    def act(imol, chain, resno, ins):
+        if resno == 2:
+            raise types.CommandError("no density")
+        return "ok"
+    two = {0: [("A", 1, ""), ("A", 2, "")]}
+    assert r.each(two, act, "Refined") == "Refined A/1 in model 0. Failed for 1: A/2: no density"
+    try:
+        r.each({0: [("A", 2, ""), ("A", 2, "B")]}, act, "Refined")
+        assert False, "expected every residue to fail"
+    except types.CommandError as e:
+        assert str(e) == "Failed for all 2: A/2: no density; A/2B: no density"
+    assert r.describe({0: [], 1: [("A", 1, "")]}) == "A/1 in model 1"
 
 
 def test_english_selection_commands_route_to_selection_handlers():

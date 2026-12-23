@@ -38,7 +38,12 @@ CATEGORY = "Build & edit"
          notes="Undoes the last modification.")
 def undo(**_: Optional[str]) -> str:
     """Undo the last action."""
-    if coot is not None and not coot.apply_undo():
+    if coot is None:
+        return "Undid the last action"
+    state = coot.apply_undo()
+    if state == -2:
+        return "Several models have changes - choose which one to undo in the Undo dialog"
+    if not state:
         raise CommandError("nothing to undo")
     return "Undid the last action"
 

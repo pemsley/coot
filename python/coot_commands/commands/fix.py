@@ -160,11 +160,11 @@ def score_residue(sel: Optional[str] = None) -> str:
     if coot is None:
         return f"Scored {sel or 'the active residue'}"
     by_model = res_mod.residues(sel)
+    every = [(imol, spec) for imol, specs in sorted(by_model.items()) for spec in specs]
     lines = []
-    for imol, specs in sorted(by_model.items()):
-        for chain, resno, ins in specs[:50]:
-            score = scoring.score_residue(imol, chain, resno, ins).describe()
-            lines.append(score if res_mod.count(by_model) == 1 else f"{res_mod.name((chain, resno, ins))}: {score}")
-    if res_mod.count(by_model) > 50:
-        lines.append(f"... and {res_mod.count(by_model) - 50} more")
+    for imol, (chain, resno, ins) in every[:50]:
+        score = scoring.score_residue(imol, chain, resno, ins).describe()
+        lines.append(score if len(every) == 1 else f"{res_mod.name((chain, resno, ins))}: {score}")
+    if len(every) > 50:
+        lines.append(f"... and {len(every) - 50} more")
     return "\n".join(lines)

@@ -244,6 +244,7 @@ class _Walker:
         if not words:
             self.expected.append((i, self.elements[i]))
         if not words and len(self.partial) < 2 and _shared_lead(self.lead):
+            self.free = True
             return True
         names = {n.lower() for n in selection_names()}
         values = selection_completion.value_words()
@@ -339,8 +340,8 @@ def complete_with_kinds(text: str) -> Tuple[str, List[Tuple[str, str]]]:
 
     ordered = _sorted(list(found))
     options = [(found[v][0], found[v][2]) for v in ordered]
-    if free and not partial:
-        return " ".join(fixed) + " ", options
+    if free and (not partial or len(ordered) == 1):
+        return " ".join(fixed + ([partial] if partial else [])) + ("" if partial else " "), options
     if len(ordered) == 1:
         value = ordered[0]
         chosen = fixed + [value]

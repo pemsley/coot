@@ -697,10 +697,9 @@ def find_difference_map_peaks(model: Optional[str] = None, map: Optional[str] = 
                         "Use 'go to peak N' or 'next one' to look at them")
 
 
-def _sync_walk(noun: str, index: int) -> None:
+def _sync_walk(matches: Callable[[Found], bool]) -> None:
     global _walk_position
-    if 0 < index <= len(_walk) and _walk[index - 1].label.startswith(f"{noun} {index}:"):
-        _walk_position = index - 1
+    _walk_position = next((i for i, f in enumerate(_walk) if matches(f)), _walk_position)
 
 
 def _go_to_numbered(n: str, noun: str, points: list, search: str) -> str:
@@ -711,7 +710,7 @@ def _go_to_numbered(n: str, noun: str, points: list, search: str) -> str:
         raise CommandError(f"{noun} {index} does not exist - there are {len(points)} "
                            f"(numbered 1 to {len(points)})")
     point = points[index - 1]
-    _sync_walk(noun, index)
+    _sync_walk(lambda f: f.label.startswith(f"{noun} {index}:"))
     if coot is not None:
         coot.set_rotation_centre(*point)
     return f"Centred on {noun} {index} at {_xyz(point)}"
@@ -762,7 +761,7 @@ def go_to_clash(n: str) -> str:
                            f"(numbered 1 to {len(_last_clashes)})")
     imol, spec_1, spec_2 = _last_clashes[index - 1]
     pair = f"{_atom_label(imol, spec_1)} - {_atom_label(imol, spec_2)}"
-    _sync_walk("clash", index)
+    _sync_walk(lambda f: f.clash == _last_clashes[index - 1])
     if focus.show_contact(imol, spec_1, spec_2) is None:
         return f"Could not frame clash {index} ({pair})"
     return f"Framed clash {index}: {pair}"

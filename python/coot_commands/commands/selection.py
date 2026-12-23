@@ -29,7 +29,7 @@ from typing import Dict, List, Optional, Tuple
 from coot_commands import focus
 from coot_commands import residues as res_mod
 from coot_commands.registry import command
-from coot_commands.types import (COLOURS, ArgType, CommandError, NoMatch, _require_coot,
+from coot_commands.types import (COLOURS, ArgType, CommandError, UnreadSelection, _require_coot,
                                  resolve_colour, resolve_selection,
                                  selection_names)
 
@@ -131,7 +131,7 @@ def _target(name: Optional[str]) -> str:
     target = name or _require_coot().current_selection()
     if target not in selection_names():
         if name:
-            raise NoMatch(f"no selection called {name}")
+            raise UnreadSelection(f"no selection called {name}")
         raise CommandError("Nothing is selected")
     return target
 
@@ -167,7 +167,7 @@ def add_to_selection(expression: str, name: Optional[str] = None) -> str:
     """Add atoms to a selection."""
     target = name or _require_coot().current_selection()
     if name and name not in selection_names():
-        raise NoMatch(f"no selection called {name}")
+        raise UnreadSelection(f"no selection called {name}")
     return _changed(_require_coot().add_to_selection(target, expression), target)
 
 

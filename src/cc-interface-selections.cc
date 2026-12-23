@@ -226,7 +226,8 @@ int write_selection_to_file(const std::string &selection, const std::string &fil
    mmdb::Manager *mol = graphics_info_t::molecules[imol].atom_sel.mol;
    int selhnd = mol->NewSelection();
    for (mmdb::Atom *at : atoms)
-      mol->SelectAtom(selhnd, at, mmdb::SKEY_OR);
+      mol->SelectAtom(selhnd, at, mmdb::SKEY_OR, false);
+   mol->MakeSelIndex(selhnd);
    mmdb::Manager *mol_out = coot::util::create_mmdbmanager_from_atom_selection(mol, selhnd);
    mol->DeleteSelection(selhnd);
    if (! mol_out) {
@@ -288,15 +289,6 @@ void set_current_selection(const std::string &name) {
    graphics_info_t::current_selection_name = name;
    graphics_info_t::selection_halos_need_update = true;
    graphics_info_t::graphics_draw();
-}
-
-void set_selection_pick_mode(int mode) {
-   if (mode >= 0 && mode <= 2)
-      graphics_info_t::selection_pick_mode = mode;
-}
-
-int get_selection_pick_mode() {
-   return graphics_info_t::selection_pick_mode;
 }
 
 #ifdef USE_PYTHON

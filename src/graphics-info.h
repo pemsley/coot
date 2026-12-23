@@ -4036,7 +4036,6 @@ string   static std::string sessionid;
 
    static std::map<std::string, coot::named_selection_t> named_selections;
    static std::string current_selection_name;
-   static int selection_pick_mode;
    static Instanced_Markup_Mesh mesh_for_selection_halos;
    static unsigned int selection_halos_capacity;
    static bool selection_halos_need_update;
@@ -4048,24 +4047,12 @@ string   static std::string sessionid;
    static void set_named_selection(const std::string &name, const std::string &expression,
                                    const coot::selection::atom_mask_t &mask);
    static void add_atoms_to_named_selection(const std::string &name, int imol, const std::vector<mmdb::Atom *> &atoms);
-   static void toggle_atoms_in_named_selection(const std::string &name, int imol, const std::vector<mmdb::Atom *> &atoms);
    static void delete_named_selection(const std::string &name);
    static std::vector<mmdb::Atom *> named_selection_atoms(const std::string &name, int imol);
-   static std::vector<mmdb::Atom *> atoms_for_selection_pick(int imol, mmdb::Atom *picked_atom);
    static void molecule_changed_for_selections(int imol);
    static void draw_selection_halos(stereo_eye_t eye);
    static Mesh mesh_for_selection_outline;
    static void draw_selection_outline(stereo_eye_t eye);
-   static std::pair<double, double> selection_press_position;
-   static bool selection_box_active;
-   static std::pair<double, double> selection_box_start;
-   static std::pair<double, double> selection_box_end;
-   static LinesMesh lines_mesh_for_selection_box;
-   static bool lines_mesh_for_selection_box_is_set_up;
-   static bool selection_click_allowed();
-   static void toggle_picked_atom_in_current_selection();
-   static void add_atoms_in_selection_box();
-   static void draw_selection_box();
 
    static bool all_atom_contact_dots_ignore_water_flag; // false by default
    static bool all_atom_contact_dots_do_vdw_surface; // false by default

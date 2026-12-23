@@ -40,6 +40,10 @@ class NoMatch(CommandError):
     """Raised by a handler whose pattern matched text it can't use, so dispatch tries the next command."""
 
 
+class UnreadSelection(NoMatch):
+    """A NoMatch whose reason is reported if no other command matches."""
+
+
 def _require_coot() -> Any:
     if coot is None:
         raise CommandError("the Coot API is not available")
@@ -275,7 +279,7 @@ def resolve_selection(text: str) -> str:
         error = c.selection_last_error()
         if error == "nothing is selected":
             raise CommandError("Nothing is selected")
-        raise NoMatch(f"Couldn't select '{text}': {error}")
+        raise UnreadSelection(f"Couldn't select '{text}': {error}")
     if n == 0:
         raise CommandError(f"'{text}' selects no atoms")
     return text
