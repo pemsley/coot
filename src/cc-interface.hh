@@ -1184,6 +1184,19 @@ int servalcat_refine_xray_with_keywords(int imol, int imol_map, const std::strin
 void servalcat_refine_xray_with_keywords_async(int imol, int imol_map, const std::string &output_prefix,
                                                const std::string &keyword_pairs_json);
 
+//! \brief Use NucleoFind to predict nucleic acid phosphate, sugar and base positions
+//!
+//! This does not block - it returns immediately and the predicted maps are read in
+//! (and contoured at 0.5) when NucleoFind has finished.
+//!
+//! NucleoFind is run on the map coefficients (the MTZ file and F and phi columns) from
+//! which imol_map was made. If nucleofind-local is in the PATH it is used, for a box
+//! centred on the rotation centre; otherwise nucleofind is used, for the whole map.
+//!
+//! @param imol_map is the map molecule index
+//! @param model_type is the NucleoFind model, "nano" or "core"
+void nucleofind_async(int imol_map, const std::string &model_type);
+
 //! \brief run acedrg link generation
 //!
 //! Writes \c acedrg_link_command to the file "acedrg-link-in.txt" and runs

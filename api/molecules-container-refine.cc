@@ -1819,3 +1819,85 @@ molecules_container_t::servalcat_refine_xray_internal(int imol, int imol_map, co
 }
 
 
+
+
+//! Predict nucleic acid phosphate, sugar and base positions using nucleofind
+std::vector<int>
+molecules_container_t::nucleofind(const std::string &mtz_file_name,
+                                  const std::string &f_col, const std::string &phi_col,
+                                  const std::string &output_dir_name,
+                                  const std::string &model_type, int n_threads) {
+
+   std::vector<int> imol_maps;
+
+   if (! coot::file_exists(mtz_file_name)) {
+      std::cout << "WARNING:: " << __FUNCTION__ << "(): mtz file not found " << mtz_file_name << std::endl;
+      return imol_maps;
+   }
+
+   std::string dir_1 = "coot-nucleofind";
+   coot::util::create_directory(dir_1);
+   std::string output_dir = coot::util::append_dir_file(dir_1, output_dir_name);
+
+   // nucleofind names its output maps itself, "nucleofind-<type>.map", in the output directory.
+   // Record the state of any pre-existing output so that we only read maps that
+   // nucleofind has actually (re-)written.
+   std::vector<std::string> map_types = {"phosphate", "sugar", "base"};
+   std::vector<std::filesystem::path> map_paths;
+   std::vector<std::pair<bool, std::filesystem::file_time_type> > pre_existing;
+   for (const auto &type : map_types) {
+      std::filesystem::path p = std::filesystem::path(output_dir) / ("nucleofind-" + type + ".map");
+      map_paths.push_back(p);
+      std::pair<bool, std::filesystem::file_time_type> pe(false, std::filesystem::file_time_type());
+      if (std::filesystem::exists(p)) {
+         pe.first = true;
+         pe.second = std::filesystem::last_write_time(p);
+      }
+      pre_existing.push_back(pe);
+   }
+
+   std::vector<std::string> cmd_list = {"nucleofind", "-i", mtz_file_name,
+                                        "-o", output_dir,
+                                        "-m", model_type,
+                                        "-n", std::to_string(n_threads),
+                                        "--amplitude", f_col, "--phase", phi_col,
+                                        "--silent"};
+   std::cout << "commandline: ";
+   for (unsigned int i=0; i<cmd_list.size(); i++) std::cout << " " << cmd_list[i];
+   std::cout << "\n";
+
+   try {
+      std::cout << "running nucleofind..." << std::endl;
+      subprocess::OutBuffer obuf = subprocess::check_output(cmd_list);
+   }
+   catch (const std::runtime_error &e) {
+      // this happens when nucleofind fails to run correctly (e.g. input error)
+      std::cout << "WARNING:: " << __FUNCTION__ << "(): runtime_error " << e.what() << std::endl;
+      return imol_maps;
+   }
+   catch (const std::exception &e) {
+      std::cout << "WARNING:: " << __FUNCTION__ << "(): exception " << e.what() << std::endl;
+      return imol_maps;
+   }
+
+   for (unsigned int i=0; i<map_paths.size(); i++) {
+      const std::filesystem::path &p = map_paths[i];
+      if (! std::filesystem::exists(p)) {
+         std::cout << "WARNING:: " << __FUNCTION__ << "(): path does not exist " << p << std::endl;
+         return std::vector<int>();
+      }
+      if (pre_existing[i].first) {
+         if (std::filesystem::last_write_time(p) <= pre_existing[i].second) {
+            std::cout << "WARNING:: " << __FUNCTION__ << "(): output map was not updated " << p << std::endl;
+            return std::vector<int>();
+         }
+      }
+   }
+
+   bool is_a_difference_map = false;
+   for (const auto &p : map_paths) {
+      int imol_map = read_ccp4_map(p.string(), is_a_difference_map);
+      imol_maps.push_back(imol_map);
+   }
+   return imol_maps;
+}

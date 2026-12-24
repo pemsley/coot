@@ -1252,6 +1252,10 @@
         <attribute name="label">Ligand</attribute>
         <attribute name="action">app.add_ligand_module_action</attribute>
       </item>
+      <item>
+        <attribute name="label">Predictions</attribute>
+        <attribute name="action">app.add_predictions_module_action</attribute>
+      </item>
       <!-- 20250115-PE this also is a hunk of pythonic gui - remove for now -->
       <!-- <item> -->
       <!--   <attribute name="label">ProSMART</attribute> -->
@@ -1659,6 +1663,16 @@
       <!--   <attribute name="label" translatable="no">Quick Ligand Validate</attribute> -->
       <!--   <attribute name="action">app.quick_ligand_validate_action</attribute> -->
       <!-- </item> -->
+    </section>
+  </menu>
+
+  <menu id="predictions-menu">
+    <section>
+      <item>
+        <attribute name="label">NucleoFind (Predict Nucleic Acid Density)</attribute>
+        <attribute name="action">app.nucleofind_action</attribute>
+        <attribute name="api-function">nucleofind_async</attribute>
+      </item>
     </section>
   </menu>
 

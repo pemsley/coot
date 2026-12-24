@@ -673,6 +673,7 @@ libcootsumo_la_SOURCES = \
 	graphics-info-statics.cc \
 	graphics-info-superpose.cc	\
 	graphics-info-servalcat.cc	\
+	graphics-info-nucleofind.cc	\
 	servalcat-refine-progress-gui.cc	\
 	graphics-info-tick-function.cc \
 	graphics-info-trackball.cc	\

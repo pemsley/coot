@@ -4910,6 +4910,14 @@ string   static std::string sessionid;
    static coot::servalcat_refine_progress_t *servalcat_refine_progress_p;
    static std::string servalcat_refine_progress_stats_file_name;
 
+   // nucleofind (src/graphics-info-nucleofind.cc). nucleofind is run in a detached thread
+   // and the predicted maps are read in by a timeout function when it has finished.
+   // first: finished flag, second: output directory (empty on failure).
+   static std::pair<bool, std::string> nucleofind_result;
+   static bool nucleofind_running;
+   static std::string nucleofind_command_output; // nucleofind's own stdout/stderr on failure
+   void nucleofind_async(int imol_map, const std::string &model_type);
+
    static std::pair<bool, std::string> acedrg_link;
    static bool acedrg_running; // not link acedrg - this is acedrg from CCD
    static std::string acedrg_link_command_output; // acedrg's own stdout/stderr from the last

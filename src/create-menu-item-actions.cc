@@ -3079,6 +3079,28 @@ void add_rcrane_module_action(G_GNUC_UNUSED GSimpleAction *simple_action,
    info_dialog("INFO:: No RCrane interface yet");
 }
 
+void add_predictions_module_action(GSimpleAction *simple_action,
+                                   G_GNUC_UNUSED GVariant *parameter,
+                                   G_GNUC_UNUSED gpointer user_data) {
+
+   // NucleoFind
+
+   if (remove_module_menubutton_if_shown(simple_action)) return;
+
+   GtkWidget *toolbar_hbox = widget_from_builder("main_window_toolbar_hbox");
+   GtkWidget *menubutton = gtk_menu_button_new();
+   gtk_menu_button_set_label(GTK_MENU_BUTTON(menubutton), "Predictions");
+   gtk_box_append(GTK_BOX(toolbar_hbox), menubutton);
+
+   GtkWidget *menu = widget_from_builder("predictions-menu");
+   GMenuModel *model = G_MENU_MODEL(menu);
+   GtkWidget *popover = gtk_popover_menu_new_from_model(model);
+   gtk_menu_button_set_popover(GTK_MENU_BUTTON(menubutton), popover);
+
+   set_module_menubutton(simple_action, menubutton);
+   graphics_info_t::graphics_grab_focus();
+}
+
 void add_restraints_module_action(G_GNUC_UNUSED GSimpleAction *simple_action,
                                   G_GNUC_UNUSED GVariant *parameter,
                                   G_GNUC_UNUSED gpointer user_data) {
@@ -4311,6 +4333,25 @@ void backrub_rotamers_for_chain_action(G_GNUC_UNUSED GSimpleAction *simple_actio
       std::string sc = g.state_command("coot_fitting", "backrub_rotamers_for_chain", args, lang);
       safe_python_command("import coot_fitting");
       safe_python_command(sc);
+   }
+}
+
+void nucleofind_action(G_GNUC_UNUSED GSimpleAction *simple_action,
+                       G_GNUC_UNUSED GVariant *parameter,
+                       G_GNUC_UNUSED gpointer user_data) {
+
+   graphics_info_t g;
+   int imol_map = g.Imol_Refinement_Map();
+   if (is_valid_map_molecule(imol_map)) {
+      // CCP4 ships only the core model; nano is faster but must be installed with nucleofind-install
+      std::string model_type = "core";
+      const char *clibd = std::getenv("CLIBD");
+      if (clibd)
+         if (std::filesystem::exists(std::filesystem::path(clibd) / "nucleofind_models" / "nucleofind-nano.onnx"))
+            model_type = "nano";
+      g.nucleofind_async(imol_map, model_type);
+   } else {
+      g.info_dialog("WARNING:: NucleoFind needs a refinement map (made from map coefficients in an MTZ file)");
    }
 }
 
@@ -7165,6 +7206,7 @@ create_actions(GtkApplication *application) {
    add_stateful_bool_action(     "add_cryo_em_module_action",      add_cryo_em_module_action);
    add_action(                  "add_prosmart_module_action",     add_prosmart_module_action);
    add_stateful_bool_action(      "add_ligand_module_action",       add_ligand_module_action);
+   add_stateful_bool_action( "add_predictions_module_action",  add_predictions_module_action);
    add_action(                    "add_rcrane_module_action",       add_rcrane_module_action);
    add_stateful_bool_action(  "add_restraints_module_action",   add_restraints_module_action);
    add_stateful_bool_action(      "add_refine_module_action",       add_refine_module_action);
@@ -7203,6 +7245,7 @@ create_actions(GtkApplication *application) {
    add_action("assign_hetatms_for_this_residue_action", assign_hetatms_for_this_residue_action);
    add_action(    "assign_hetatoms_to_molecule_action",     assign_hetatoms_to_molecule_action);
    add_action(     "backrub_rotamers_for_chain_action",      backrub_rotamers_for_chain_action);
+   add_action(                     "nucleofind_action",                      nucleofind_action);
    add_action(            "find_helices_in_map_action",             find_helices_in_map_action);
    add_action(            "find_strands_in_map_action",             find_strands_in_map_action);
    add_action(          "fill_partial_residues_action",           fill_partial_residues_action);

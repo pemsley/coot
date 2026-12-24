@@ -1214,6 +1214,11 @@ NB_MODULE(coot_headless_api, m) {
          &molecules_container_t::non_standard_residue_types_in_model,
          nb::arg("imol"),
          get_docstring_from_xml("non_standard_residue_types_in_model").c_str())
+    .def("nucleofind",
+         &molecules_container_t::nucleofind,
+         nb::arg("mtz_file_name"), nb::arg("f_col"), nb::arg("phi_col"),
+         nb::arg("output_dir_name"), nb::arg("model_type"), nb::arg("n_threads"),
+         get_docstring_from_xml("nucleofind").c_str())
     .def("package_version",
          &molecules_container_t::package_version,
          get_docstring_from_xml("package_version").c_str())
