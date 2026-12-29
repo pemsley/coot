@@ -162,6 +162,7 @@ class _Walker:
         self.inside: dict = {}
         self.past_selection = False
         self.free = False
+        self.selection_could_start = False
         self.expected: List[Tuple[int, object]] = []
 
     def offer(self, value: str, label: str, kind: str) -> None:
@@ -245,6 +246,8 @@ class _Walker:
             self.expected.append((i, self.elements[i]))
         if not words and len(self.partial) < 2 and _shared_lead(self.lead):
             self.free = True
+            self.selection_could_start = bool(self.partial) and any(
+                c.lower().startswith(self.low) for c in selection_completion.candidates([], self.partial))
             return True
         names = {n.lower() for n in selection_names()}
         values = selection_completion.value_words()
@@ -256,11 +259,11 @@ class _Walker:
         return True
 
 
-def _gather(fixed: Sequence[str], partial: str) -> Tuple[dict, bool]:
-    """Candidate next words after *fixed*, and whether a free value could come instead."""
+def _gather(fixed: Sequence[str], partial: str) -> Tuple[dict, bool, bool]:
+    """Candidate next words after *fixed*, whether a free value could come instead, and whether *partial* could start a selection."""
     found: dict = {}
     inside: dict = {}
-    past_selection = free = False
+    past_selection = free = selection_could_start = False
     claimed = None
     lead = fixed[0] if fixed else ""
     for cmd in all_commands():
@@ -274,6 +277,7 @@ def _gather(fixed: Sequence[str], partial: str) -> Tuple[dict, bool]:
             walker.walk(0, list(fixed))
             past_selection = past_selection or walker.past_selection
             free = free or walker.free
+            selection_could_start = selection_could_start or walker.selection_could_start
             for value, entry in walker.found.items():
                 found.setdefault(value, entry)
             for value, entry in walker.inside.items():
@@ -281,7 +285,7 @@ def _gather(fixed: Sequence[str], partial: str) -> Tuple[dict, bool]:
     if not past_selection:
         for value, entry in inside.items():
             found.setdefault(value, entry)
-    return found, free
+    return found, free, selection_could_start
 
 
 def _is_complete(words: Sequence[str]) -> bool:
@@ -299,7 +303,7 @@ def _extend_forced(fixed: List[str]) -> List[str]:
     Stops at a complete command, an ambiguous choice, or an argument value.
     """
     while not _is_complete(fixed):
-        nxt, free = _gather(fixed, "")
+        nxt, free, _ = _gather(fixed, "")
         if len(nxt) != 1 or free:
             break
         value, (_, is_arg, _) = next(iter(nxt.items()))
@@ -334,14 +338,16 @@ def complete_with_kinds(text: str) -> Tuple[str, List[Tuple[str, str]]]:
     else:
         fixed, partial = words[:-1], words[-1]
 
-    found, free = _gather(fixed, partial)
+    found, free, selection_could_start = _gather(fixed, partial)
     if not found:
         return "", []
 
     ordered = _sorted(list(found))
     options = [(found[v][0], found[v][2]) for v in ordered]
-    if free and (not partial or len(ordered) == 1):
-        return " ".join(fixed + ([partial] if partial else [])) + ("" if partial else " "), options
+    if free and not partial:
+        return " ".join(fixed) + " ", options
+    if selection_could_start and len(ordered) == 1:
+        return " ".join(fixed + [partial]), options
     if len(ordered) == 1:
         value = ordered[0]
         chosen = fixed + [value]
