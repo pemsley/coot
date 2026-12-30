@@ -39,7 +39,7 @@ follows for free.
 - [Build & edit](#build--edit) - 13 commands
 - [Refine](#refine) - 4 commands
 - [Check](#check) - 15 commands
-- [Maps](#maps) - 5 commands
+- [Maps](#maps) - 6 commands
 - [Files & models](#files--models) - 19 commands
 - [Settings](#settings) - 20 commands
 - [Help](#help) - 4 commands
@@ -1159,6 +1159,17 @@ Examples:
 - `make map 2 a difference map`
 
 Marks the map as a difference map (green/red, contoured either side of zero). With no map number, acts on the active map.
+
+### `set see through mode on`
+
+Turn angle-dependent map transparency on or off.
+
+Examples:
+
+- `set see through mode on`
+- `see through mode off for map 2`
+
+Angle-dependent transparency, as in the map properties dialog: the map is more transparent where it faces you and more opaque where it is seen edge-on. It only shows when the map opacity is below 1. With no map number, acts on the active map.
 
 ### `smooth map 1 by 2`
 
