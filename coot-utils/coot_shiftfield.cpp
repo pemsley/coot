@@ -24,6 +24,8 @@
  */
 
 
+#include <map>
+#include <string>
 #include "coot_shiftfield.h"
 #include "shiftfield.h"
 
@@ -254,7 +256,37 @@ coot::shift_field_b_factor_refinement(const clipper::HKL_data< clipper::datatype
         }
   }
 
-  mfile->export_minimol( mmol );
+  // export_minimol() would rename alt-conf atoms to "name:alt", so copy only the B-factors back
+  std::map<std::string, mmdb::Atom *> atoms_by_cid;
+  mmdb::Model *model_p = mol->GetModel(1);
+  if (model_p) {
+    char txt[256];
+    for (int ich = 0; ich < model_p->GetNumberOfChains(); ich++) {
+      mmdb::Chain *chain_p = model_p->GetChain(ich);
+      if (!chain_p) continue;
+      for (int ir = 0; ir < chain_p->GetNumberOfResidues(); ir++) {
+        mmdb::Residue *residue_p = chain_p->GetResidue(ir);
+        if (!residue_p) continue;
+        for (int ia = 0; ia < residue_p->GetNumberOfAtoms(); ia++) {
+          mmdb::Atom *at = residue_p->GetAtom(ia);
+          if (!at || at->Ter) continue;
+          at->GetAtomID(txt);
+          atoms_by_cid[txt] = at;
+        }
+      }
+    }
+  }
+  for ( int p = 0; p < mmol.size(); p++ )
+    for ( int m = 0; m < mmol[p].size(); m++ )
+      for ( int a = 0; a < mmol[p][m].size(); a++ ) {
+        const clipper::MAtom &atom = mmol[p][m][a];
+        if (!atom.exists_property("CID")) continue;
+        const clipper::String &cid =
+          static_cast<const clipper::Property<clipper::String> &>(atom.get_property("CID")).value();
+        auto it = atoms_by_cid.find(cid);
+        if (it != atoms_by_cid.end())
+          it->second->tempFactor = clipper::Util::u2b(atom.u_iso());
+      }
 }
 
 

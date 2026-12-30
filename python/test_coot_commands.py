@@ -2008,6 +2008,13 @@ def test_tab_after_colour_lists_map_without_filling_it_in():
         assert complete("colour m") == ("colour m", ["map"])
 
 
+def test_tab_fills_a_single_match_no_selection_could_start():
+    with _use_coot(_FakeSelectionWords(), selection_mod):
+        assert complete("show u") == ("show unit ", [])
+        assert complete("add OXT to selectio") == ("add OXT to selection ", [])
+        assert complete("add terminal residue nam") == ("add terminal residue named ", [])
+
+
 def test_each_reports_only_the_residues_that_worked():
     from coot_commands import residues as r
     def act(imol, chain, resno, ins):

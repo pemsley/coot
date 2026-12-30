@@ -126,3 +126,24 @@ def set_difference_map(map: Optional[str] = None) -> str:
     if coot is not None:
         coot.set_map_is_difference_map(imol, 1)
     return f"Map {imol} marked as a difference map"
+
+
+@command(template="[set] see through mode {state=on|off} [for map {map}]",
+         examples=["set see through mode on", "see through mode off for map 2"],
+         category=CATEGORY,
+         arg_types={"state": ("on", "off"), "map": ArgType.MAP},
+         notes="Angle-dependent transparency, as in the map properties "
+               "dialog: the map is more transparent where it faces you and "
+               "more opaque where it is seen edge-on. It only shows when the "
+               "map opacity is below 1. " + ACTIVE_MAP_NOTE)
+def set_see_through_mode(state: str, map: Optional[str] = None) -> str:
+    """Turn angle-dependent map transparency on or off."""
+    imol = resolve_map(map)
+    on = state.lower() == "on"
+    if coot is None:
+        return f"See through mode {'on' if on else 'off'} for map {imol}"
+    coot.set_map_use_view_dependent_transparency(imol, int(on))
+    msg = f"See through mode {'on' if on else 'off'} for map {imol}"
+    if on and coot.get_solid_density_surface_opacity(imol) >= 1.0:
+        msg += " (no visible effect until the map opacity is below 1)"
+    return msg

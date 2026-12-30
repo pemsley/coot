@@ -57,6 +57,7 @@ SPELLINGS: Dict[str, List[str]] = {
     "unit cell": ["unit-cell", "unitcell"],
     "pepflip": ["pep-flip", "pep flip"],
     "in place": ["in-place", "inplace"],
+    "see through": ["see-through"],
 }
 
 
